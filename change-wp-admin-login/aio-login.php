@@ -12,12 +12,12 @@ global $all_in_one_login;
 if ( is_null( $all_in_one_login ) ) {
 	define( 'AIO_LOGIN__DIR_PATH', plugin_dir_path( AIO_LOGIN__FILE ) );
 	define( 'AIO_LOGIN__DIR_URL', plugin_dir_url( AIO_LOGIN__FILE ) );
-	define( 'AIO_LOGIN__VERSION', '2.5.1' );
+	define( 'AIO_LOGIN__VERSION', '2.5.2' );
 	/** Minimum AIO Login Pro version allowed alongside this Free build. */
 	define( 'AIO_LOGIN__PAIRED_PRO_VERSION', '1.8.0' );
 	define(
 		'AIO_LOGIN_GET_PRO_URL',
-		'https://aiologin.com/?utm_source=plugin&utm_medium=wp_plugin_get_pro&utm_campaign=upgrade_pro&utm_id=upgrade_pro'
+		'https://aiologin.com/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=admin-menu_upgrade-link'
 	);
 
 	require_once AIO_LOGIN__DIR_PATH . 'includes/class-plugin-pair-guard.php';

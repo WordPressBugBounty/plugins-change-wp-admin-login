@@ -247,35 +247,43 @@ if (!class_exists('AIO_Login\\Helper\\Helper')) {
 		}
 
 		/**
-		 * Create table
+		 * Create or upgrade a plugin table via dbDelta (WP.org-preferred schema API).
 		 *
-		 * @param string $table_name Table name.
-		 * @param array  $cols Columns.
+		 * @param string               $table_name Table suffix (prefixed with {$wpdb->prefix}aio_login_).
+		 * @param array<string,string> $cols       Column name => SQL type definition.
 		 *
-		 * @return bool
+		 * @return bool True when the table exists after dbDelta.
 		 */
-		public static function create_table($table_name, $cols = array())
-		{
+		public static function create_table( $table_name, $cols = array() ) {
 			global $wpdb;
-			$charset_collate = $wpdb->get_charset_collate();
-			$table_name = $wpdb->prefix . 'aio_login_' . $table_name;
 
-			$sql = "CREATE TABLE IF NOT EXISTS $table_name (
-				id bigint(20) NOT NULL AUTO_INCREMENT,";
-
-			foreach ($cols as $col => $val) {
-				$sql .= $col . ' ' . $val . ',';
-			}
-
-			$sql .= "
-				PRIMARY KEY (id)
-			) $charset_collate;";
-
-			if (!function_exists('maybe_create_table')) {
+			if ( ! function_exists( 'dbDelta' ) ) {
 				require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 			}
 
-			return maybe_create_table($table_name, $sql);
+			$charset_collate = $wpdb->get_charset_collate();
+			$full_table      = $wpdb->prefix . 'aio_login_' . preg_replace( '/[^a-z0-9_]/', '', (string) $table_name );
+			if ( '' === $full_table || $full_table === $wpdb->prefix . 'aio_login_' ) {
+				return false;
+			}
+
+			// dbDelta requires: no IF NOT EXISTS, fields on own lines, two spaces after PRIMARY KEY.
+			$sql  = "CREATE TABLE {$full_table} (\n";
+			$sql .= "\tid bigint(20) NOT NULL AUTO_INCREMENT,\n";
+			foreach ( $cols as $col => $val ) {
+				$col = preg_replace( '/[^a-z0-9_]/', '', (string) $col );
+				if ( '' === $col || ! is_string( $val ) || '' === $val ) {
+					continue;
+				}
+				$sql .= "\t{$col} {$val},\n";
+			}
+			$sql .= "\tPRIMARY KEY  (id)\n";
+			$sql .= ") {$charset_collate};";
+
+			dbDelta( $sql );
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Verify schema create/upgrade result.
+			return $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $full_table ) ) === $full_table;
 		}
 
 		/**

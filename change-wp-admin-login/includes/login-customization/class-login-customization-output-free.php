@@ -129,12 +129,15 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 					$settings[ $legacy_key ] = $val;
 				}
 			}
-			// Google Fonts catalog / non-Inherit rendering is Pro-only (Guideline 5).
+			// Full catalog is Pro-only; Free may use Inherit + Roboto + Open Sans.
 			$google_fonts_ok = (bool) apply_filters( 'aio_login_plan_allows_customizer_google_fonts', false );
 			if ( ! $google_fonts_ok ) {
-				$settings['text_font_family']  = 'Inherit';
-				$settings['input_font_family'] = 'Inherit';
-				$settings['btn_font_family']   = 'Inherit';
+				$free_fonts = array( 'Inherit', 'Roboto', 'Open Sans' );
+				foreach ( array( 'text_font_family', 'input_font_family', 'btn_font_family' ) as $font_key ) {
+					if ( empty( $settings[ $font_key ] ) || ! in_array( (string) $settings[ $font_key ], $free_fonts, true ) ) {
+						$settings[ $font_key ] = 'Inherit';
+					}
+				}
 			}
 			if ( ! empty( $settings['text_font_family'] ) && 'Inherit' !== $settings['text_font_family'] ) {
 				if ( empty( $settings['input_font_family'] ) || 'Inherit' === $settings['input_font_family'] ) {
@@ -355,14 +358,35 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 				$fonts[] = $settings['text_font_family'];
 			}
 
-			if (!empty($fonts)) {
-				$fonts = array_unique($fonts);
-				$font_families = array();
-				foreach ($fonts as $font) {
-					$font_families[] = str_replace(' ', '+', $font) . ':wght@300;400;500;600;700';
+			if ( ! empty( $fonts ) ) {
+				$fonts   = array_unique( $fonts );
+				$ver     = defined( 'AIO_LOGIN__VERSION' ) ? AIO_LOGIN__VERSION : '1.0.0';
+				$handles = array();
+				foreach ( $fonts as $font ) {
+					$slug = strtolower( str_replace( ' ', '-', (string) $font ) );
+					if ( 'roboto' === $slug ) {
+						wp_enqueue_style(
+							'aio-login-font-roboto',
+							AIO_LOGIN__DIR_URL . 'assets/css/login-fonts-roboto.css',
+							array(),
+							$ver
+						);
+						$handles[] = 'aio-login-font-roboto';
+					} elseif ( 'open-sans' === $slug ) {
+						wp_enqueue_style(
+							'aio-login-font-open-sans',
+							AIO_LOGIN__DIR_URL . 'assets/css/login-fonts-open-sans.css',
+							array(),
+							$ver
+						);
+						$handles[] = 'aio-login-font-open-sans';
+					}
 				}
-				$fonts_url = 'https://fonts.googleapis.com/css2?family=' . implode('&family=', $font_families) . '&display=swap';
-				wp_enqueue_style( 'aio-login-elements-fonts', $fonts_url, array(), defined( 'AIO_LOGIN__VERSION' ) ? AIO_LOGIN__VERSION : '1.0.0' );
+				// Compatibility handle for any code expecting the old fonts style handle.
+				if ( ! empty( $handles ) ) {
+					wp_register_style( 'aio-login-elements-fonts', false, $handles, $ver );
+					wp_enqueue_style( 'aio-login-elements-fonts' );
+				}
 			}
 
 			// Hide logo AFTER template CSS: inline on `login` prints before aio-login-free-template.css, so template

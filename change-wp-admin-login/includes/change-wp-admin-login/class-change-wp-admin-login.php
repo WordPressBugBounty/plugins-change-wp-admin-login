@@ -24,6 +24,13 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		private $wp_login_php;
 
 		/**
+		 * When true, wp-login.php was requested with Customizer preview flags; auth decided on wp_loaded.
+		 *
+		 * @var bool
+		 */
+		private $customizer_wp_login_pending = false;
+
+		/**
 		 * Get plugin base name.
 		 *
 		 * @return string
@@ -529,6 +536,52 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		}
 
 		/**
+		 * Whether the request query marks a WP Customizer / AIO Login login preview.
+		 *
+		 * @return bool
+		 */
+		private function request_has_customizer_login_preview_flags() {
+			// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only Customizer flags.
+			return (
+				! empty( $_GET['aio_login_customizer_preview'] )
+				|| ! empty( $_GET['customize_messenger_channel'] )
+				|| ! empty( $_GET['customize_changeset_uuid'] )
+			);
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		}
+
+		/**
+		 * Whether the current user may load real wp-login.php for Customizer preview.
+		 *
+		 * @return bool
+		 */
+		private function user_can_customizer_login_preview() {
+			if ( ! is_user_logged_in() ) {
+				return false;
+			}
+
+			return current_user_can( 'customize' ) || current_user_can( 'manage_options' );
+		}
+
+		/**
+		 * Whether a login URL should stay on wp-login.php for Customizer (skip slug rewrite).
+		 *
+		 * @param string $url URL.
+		 * @return bool
+		 */
+		private function url_is_customizer_login_preview( $url ) {
+			if ( ! is_string( $url ) || '' === $url ) {
+				return false;
+			}
+
+			return (
+				false !== strpos( $url, 'aio_login_customizer_preview' )
+				|| false !== strpos( $url, 'customize_messenger_channel' )
+				|| false !== strpos( $url, 'customize_changeset_uuid' )
+			);
+		}
+
+		/**
 		 * Plugins loaded.
 		 */
 		public function plugins_loaded() {
@@ -547,12 +600,17 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 
 				if ( ( str_contains( rawurldecode( $request_url ), 'wp-login.php' ) || ( isset( $request['path'] ) && untrailingslashit( $request['path'] ) === site_url( 'wp-login', 'relative' ) ) ) && ! is_admin() ) {
 
-					$this->wp_login_php = true;
+					// AIOL-806: defer block vs Customizer passthrough until wp_loaded (auth ready).
+					if ( $this->request_has_customizer_login_preview_flags() ) {
+						$this->customizer_wp_login_pending = true;
+					} else {
+						$this->wp_login_php = true;
 
-					$_SERVER['REQUEST_URI'] = $this->user_trailingslashit( '/' . str_repeat( '-/', 10 ) );
+						$_SERVER['REQUEST_URI'] = $this->user_trailingslashit( '/' . str_repeat( '-/', 10 ) );
 
-					// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-					$pagenow = 'index.php';
+						// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+						$pagenow = 'index.php';
+					}
 
 				} elseif ( ( isset( $request['path'] ) && untrailingslashit( $request['path'] ) === home_url( $this->new_login_slug(), 'relative' ) ) || ( ! get_option( 'permalink_structure' ) && isset( $_GET[ $this->new_login_slug() ] ) && empty( $_GET[ $this->new_login_slug() ] ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
@@ -576,6 +634,14 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		 */
 		public function wp_loaded() {
 			global $pagenow;
+
+			// AIOL-806: authorized Customizer preview may use real wp-login.php; others still get 404.
+			if ( $this->customizer_wp_login_pending ) {
+				if ( $this->user_can_customizer_login_preview() ) {
+					return;
+				}
+				$this->wp_template_loader();
+			}
 
 			if ( is_admin() && ! is_user_logged_in() && ! defined( 'DOING_AJAX' ) ) {
 				if ( 'false' === get_option( 'rwl_redirect_field' ) ) {
@@ -675,7 +741,15 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		 */
 		public function filter_wp_login_php( $url, $scheme = null ) {
 			$current_url = isset( $_SERVER['PHP_SELF'] ) ? sanitize_text_field( wp_unslash( $_SERVER['PHP_SELF'] ) ) : '';
-			if ( is_int( strpos( $url, 'wp-login.php' ) ) || is_int( strpos( $url, 'wp-login' ) ) ) {
+
+			// AIOL-806: keep Customizer preview on real wp-login.php (messenger + controls).
+			if ( $this->url_is_customizer_login_preview( $url ) ) {
+				return $url;
+			}
+
+			// Match real wp-login.php only — do NOT use bare "wp-login" (too broad) and never
+			// treat "/wp-admin/" URLs as login URLs.
+			if ( $this->url_points_to_wp_login( $url ) ) {
 				if ( is_ssl() ) {
 					$scheme = 'https';
 				}
@@ -692,7 +766,10 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 				}
 			}
 
-			if ( ! is_int( strpos( $current_url, 'wp-admin' ) ) ) {
+			// Important: plugin folder is "change-wp-admin-login" which CONTAINS the substring
+			// "wp-admin". Never use raw strpos( $path, 'wp-admin' ) — that corrupts site_url()
+			// / admin_url() / wp_login_url() and breaks Email OTP redirects into a loop.
+			if ( ! $this->request_is_wp_admin_path( $current_url ) ) {
 				return $url;
 			}
 
@@ -706,14 +783,46 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 
 			if ( ! is_user_logged_in() ) {
 				$redirect_url = get_option( 'rwl_redirect_field' );
-				if ( is_null( $redirect_url ) ) {
+				if ( empty( $redirect_url ) || false === $redirect_url ) {
 					$redirect_url = '';
 				}
 
-				return '/' . $redirect_url;
+				return '/' . ltrim( (string) $redirect_url, '/' );
 			}
 
 			return $url;
+		}
+
+		/**
+		 * Whether a URL targets core wp-login.php (not wp-admin, not the plugin directory name).
+		 *
+		 * @param string $url URL.
+		 * @return bool
+		 */
+		private function url_points_to_wp_login( $url ) {
+			if ( ! is_string( $url ) || '' === $url ) {
+				return false;
+			}
+			$path = (string) ( wp_parse_url( $url, PHP_URL_PATH ) ?? $url );
+			return (bool) preg_match( '#(?:^|/)wp-login\.php(?:$|/)#i', $path );
+		}
+
+		/**
+		 * Whether the current script path is a real wp-admin request.
+		 *
+		 * Must not match plugin slugs like "change-wp-admin-login".
+		 *
+		 * @param string $script_path PHP_SELF or similar.
+		 * @return bool
+		 */
+		private function request_is_wp_admin_path( $script_path ) {
+			if ( ! is_string( $script_path ) || '' === $script_path ) {
+				return false;
+			}
+			if ( defined( 'WP_ADMIN' ) && WP_ADMIN ) {
+				return true;
+			}
+			return (bool) preg_match( '#(?:^|/)wp-admin(?:/|$)#', $script_path );
 		}
 
 		/**

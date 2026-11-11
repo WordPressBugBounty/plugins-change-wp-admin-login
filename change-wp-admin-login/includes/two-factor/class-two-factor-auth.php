@@ -45,6 +45,9 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 			add_filter( 'login_redirect', array( $this, 'maybe_redirect_to_tfa' ), 103, 3 );
 			// Hard gate: if Login Redirection (or anything else) skipped the OTP URL, force it.
 			add_action( 'template_redirect', array( $this, 'maybe_force_pending_otp_challenge' ), 1 );
+			// Handoff must run before the pending-OTP force redirect.
+			add_action( 'admin_init', array( $this, 'maybe_complete_2fa_cookie_handoff' ), 0 );
+			add_action( 'template_redirect', array( $this, 'maybe_complete_2fa_cookie_handoff' ), 0 );
 			add_action( 'admin_init', array( $this, 'maybe_force_pending_otp_challenge' ), 1 );
 			// Also block AJAX / REST while Email OTP is still pending (G02-002).
 			add_action( 'admin_init', array( $this, 'maybe_block_pending_otp_ajax' ), 0 );
@@ -52,11 +55,12 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 		}
 
 		public function two_factor_authentication() {
-			global $current_user;
-			$this->current_user = $current_user;
+			$this->current_user = wp_get_current_user();
 			if ( $this->is_active() ) {
 
-				if ( isset( $_GET['action'] ) && 'aio_login_pro__two_factor_auth' === $_GET['action'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Action routes GET challenge + POST verify.
+				$action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : '';
+				if ( 'aio_login_pro__two_factor_auth' === $action ) {
 					$this->process_tfa();
 				}
 
@@ -151,10 +155,23 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				$otp = sanitize_text_field( wp_unslash( $_POST['totp'] ) );
 			}
 
-			if ( $this->verify_email_otp( $otp ) ) {
-				$this->clear_otp_attempt_state( (int) $this->current_user->ID );
+			// Validate without consuming — only clear OTP after the 2FA cookie/session is established.
+			// Otherwise a failed setcookie (e.g. headers already sent) clears the code and re-issues a new email (loop).
+			if ( $this->verify_email_otp( $otp, false ) ) {
+				$user_id = (int) $this->current_user->ID;
+				$this->clear_otp_attempt_state( $user_id );
 				$this->login_user();
+				if ( ! $this->is_user_logged_in() ) {
+					$this->wp_error->add(
+						'email_otp_session',
+						esc_html__( 'Could not complete verification for this browser. Please try again.', 'change-wp-admin-login' )
+					);
+					return;
+				}
+				$this->invalidate_login_email_otp_challenge( $user_id );
 				$redirect_to = isset( $_POST['redirect_to'] ) ? wp_validate_redirect( esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ), admin_url() ) : admin_url(); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+				// If Set-Cookie could not be sent on this login request, hand the session to the next URL.
+				$redirect_to = $this->append_2fa_cookie_handoff_arg( $redirect_to, $user_id );
 				wp_safe_redirect( $redirect_to );
 				exit;
 			}
@@ -284,80 +301,415 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				}
 			}
 
-			$cookie_name = 'bid_' . get_current_blog_id() . '_aio_login_pro__two_factor_auth';
-			$user_hash   = $this->get_user_hash();
-			$hash        = $user_id . '|' . $user_hash;
-
-			$aio_login_cookie_expire = apply_filters( 'aio_login_pro__two_factor_expire', 14 * DAY_IN_SECONDS );
-
-			setcookie( $cookie_name, $hash, time() + $aio_login_cookie_expire, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
-			if ( SITECOOKIEPATH !== COOKIEPATH ) {
-				setcookie( $cookie_name, $hash, time() + $aio_login_cookie_expire, SITECOOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+			$user_hash = $this->issue_remember_token( $user_id );
+			if ( '' === $user_hash ) {
+				return;
 			}
-			// Same-request login_redirect / template_redirect checks read $_COOKIE, not just Set-Cookie.
+
+			$this->set_2fa_auth_cookie( $user_id, $user_hash );
+			// Bridge covers the next request when Set-Cookie failed (headers already sent / PHP notices).
+			update_user_meta(
+				$user_id,
+				'aio_login_pro__2fa_auth_bridge',
+				array(
+					'token'   => $user_hash,
+					'expires' => time() + 5 * MINUTE_IN_SECONDS,
+				)
+			);
+		}
+
+		/**
+		 * Cookie name for remembered 2FA completion (blog-scoped).
+		 *
+		 * @return string
+		 */
+		private function get_2fa_auth_cookie_name() {
+			return 'bid_' . get_current_blog_id() . '_aio_login_pro__two_factor_auth';
+		}
+
+		/**
+		 * Write the 2FA auth cookie (and $_COOKIE for same-request checks).
+		 *
+		 * @param int    $user_id User ID.
+		 * @param string $token   Remember token.
+		 */
+		private function set_2fa_auth_cookie( $user_id, $token ) {
+			$user_id = (int) $user_id;
+			$token   = (string) $token;
+			if ( $user_id <= 0 || '' === $token ) {
+				return;
+			}
+
+			$cookie_name = $this->get_2fa_auth_cookie_name();
+			$hash        = $user_id . '|' . $token;
+			$expire      = (int) apply_filters( 'aio_login_pro__two_factor_expire', 14 * DAY_IN_SECONDS );
+			if ( $expire <= 0 ) {
+				$expire = 14 * DAY_IN_SECONDS;
+			}
+			$expires_at = time() + $expire;
+
+			$opts = array(
+				'expires'  => $expires_at,
+				'path'     => COOKIEPATH,
+				'domain'   => COOKIE_DOMAIN,
+				'secure'   => is_ssl(),
+				'httponly' => true,
+				'samesite' => 'Lax',
+			);
+			if ( ! headers_sent() ) {
+				setcookie( $cookie_name, $hash, $opts );
+				if ( SITECOOKIEPATH !== COOKIEPATH ) {
+					$opts['path'] = SITECOOKIEPATH;
+					setcookie( $cookie_name, $hash, $opts );
+				}
+			}
 			$_COOKIE[ $cookie_name ] = $hash;
 		}
 
-		private function get_user_hash() {
-			if ( $this->current_user instanceof \WP_User ) {
-				$user_id = (int) $this->current_user->ID;
-			} elseif ( is_numeric( $this->current_user ) && (int) $this->current_user > 0 ) {
-				$user_id            = (int) $this->current_user;
-				$this->current_user = get_user_by( 'id', $user_id );
-			} else {
-				$user_id = (int) get_current_user_id();
-				if ( $user_id > 0 ) {
-					$this->current_user = get_user_by( 'id', $user_id );
+		/**
+		 * Remembered-device TTL (seconds).
+		 *
+		 * @return int
+		 */
+		private function get_remember_token_ttl() {
+			$ttl = (int) apply_filters( 'aio_login_pro__two_factor_expire', 14 * DAY_IN_SECONDS );
+			return $ttl > 0 ? $ttl : 14 * DAY_IN_SECONDS;
+		}
+
+		/**
+		 * Max remembered 2FA devices (browser tokens) per user.
+		 *
+		 * @return int
+		 */
+		private function get_max_remember_devices() {
+			$max = (int) apply_filters( 'aio_login_pro__two_factor_max_remember_devices', 10 );
+			return $max > 0 ? min( 50, $max ) : 10;
+		}
+
+		/**
+		 * Normalize + prune remembered-device list from user meta.
+		 *
+		 * Supports legacy plain-string tokens, single `{token,expires}`, and multi-device lists.
+		 * Plain-string / missing-expiry tokens are migrated (not revoked) so plugin updates
+		 * do not force a new OTP challenge for already-verified sessions (AIOL-809).
+		 *
+		 * @param int  $user_id User ID.
+		 * @param bool $persist Persist pruned/migrated list when changed.
+		 * @return array<int, array{token:string,expires:int}>
+		 */
+		private function get_remember_devices( $user_id, $persist = true ) {
+			$user_id = (int) $user_id;
+			if ( $user_id <= 0 ) {
+				return array();
+			}
+
+			$raw       = get_user_meta( $user_id, 'aio_login_pro__user_logged_in_token', true );
+			$devices   = array();
+			$migrating = false;
+
+			if ( is_array( $raw ) && isset( $raw['token'] ) && is_string( $raw['token'] ) ) {
+				// Legacy single-device shape.
+				$expires = isset( $raw['expires'] ) ? (int) $raw['expires'] : 0;
+				if ( $expires <= 0 ) {
+					$expires   = time() + $this->get_remember_token_ttl();
+					$migrating = true;
+				}
+				$devices[] = array(
+					'token'   => (string) $raw['token'],
+					'expires' => $expires,
+				);
+				$migrating = true;
+			} elseif ( is_array( $raw ) ) {
+				foreach ( $raw as $row ) {
+					if ( ! is_array( $row ) || empty( $row['token'] ) || ! is_string( $row['token'] ) ) {
+						continue;
+					}
+					$expires = isset( $row['expires'] ) ? (int) $row['expires'] : 0;
+					if ( $expires <= 0 ) {
+						$expires   = time() + $this->get_remember_token_ttl();
+						$migrating = true;
+					}
+					$devices[] = array(
+						'token'   => (string) $row['token'],
+						'expires' => $expires,
+					);
+				}
+			} elseif ( is_string( $raw ) && '' !== $raw ) {
+				// Released Free/Pro stored a plain string — keep the session across updates.
+				$expires = (int) get_user_meta( $user_id, 'aio_login_pro__user_logged_in_token_expires', true );
+				if ( $expires <= time() ) {
+					$expires = time() + $this->get_remember_token_ttl();
+				}
+				$devices[] = array(
+					'token'   => $raw,
+					'expires' => $expires,
+				);
+				$migrating = true;
+			}
+
+			$now     = time();
+			$valid   = array();
+			$changed = $migrating;
+			foreach ( $devices as $device ) {
+				if ( '' === $device['token'] || $device['expires'] < $now ) {
+					$changed = true;
+					continue;
+				}
+				$valid[] = $device;
+			}
+
+			if ( $persist && $changed ) {
+				if ( array() === $valid ) {
+					$this->revoke_all_remember_tokens( $user_id );
+				} else {
+					update_user_meta( $user_id, 'aio_login_pro__user_logged_in_token', array_values( $valid ) );
+					delete_user_meta( $user_id, 'aio_login_pro__user_logged_in_token_expires' );
 				}
 			}
 
+			return $valid;
+		}
+
+		/**
+		 * Issue a new per-browser remembered-2FA token (does not invalidate other devices).
+		 *
+		 * @param int $user_id User ID.
+		 * @return string Token or empty string.
+		 */
+		private function issue_remember_token( $user_id ) {
+			$user_id = (int) $user_id;
 			if ( $user_id <= 0 ) {
 				return '';
 			}
 
-			$hash = get_user_meta( $user_id, 'aio_login_pro__user_logged_in_token', true );
-			if ( empty( $hash ) ) {
-				$hash = wp_generate_password( 32, false );
-				update_user_meta( $user_id, 'aio_login_pro__user_logged_in_token', $hash );
+			$devices = $this->get_remember_devices( $user_id, true );
+			$token   = wp_generate_password( 32, false );
+			$devices[] = array(
+				'token'   => $token,
+				'expires' => time() + $this->get_remember_token_ttl(),
+			);
+
+			$max = $this->get_max_remember_devices();
+			if ( count( $devices ) > $max ) {
+				$devices = array_slice( $devices, -1 * $max );
 			}
 
-			return $hash;
+			update_user_meta( $user_id, 'aio_login_pro__user_logged_in_token', array_values( $devices ) );
+			delete_user_meta( $user_id, 'aio_login_pro__user_logged_in_token_expires' );
+			return $token;
+		}
+
+		/**
+		 * Whether a remember token is still valid for the user.
+		 *
+		 * @param int    $user_id User ID.
+		 * @param string $token   Token from cookie/bridge.
+		 * @return bool
+		 */
+		private function is_remember_token_valid( $user_id, $token ) {
+			$token = (string) $token;
+			if ( '' === $token ) {
+				return false;
+			}
+			foreach ( $this->get_remember_devices( $user_id, true ) as $device ) {
+				if ( hash_equals( (string) $device['token'], $token ) ) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/**
+		 * Revoke one remembered-device token (this browser), or all when $token is empty.
+		 *
+		 * @param int    $user_id User ID.
+		 * @param string $token   Token to remove; empty = revoke all.
+		 */
+		private function revoke_remember_token( $user_id, $token = '' ) {
+			$user_id = (int) $user_id;
+			if ( $user_id <= 0 ) {
+				return;
+			}
+
+			$token = (string) $token;
+			if ( '' === $token ) {
+				$this->revoke_all_remember_tokens( $user_id );
+				return;
+			}
+
+			$devices = $this->get_remember_devices( $user_id, false );
+			$kept    = array();
+			foreach ( $devices as $device ) {
+				if ( hash_equals( (string) $device['token'], $token ) ) {
+					continue;
+				}
+				$kept[] = $device;
+			}
+
+			if ( array() === $kept ) {
+				$this->revoke_all_remember_tokens( $user_id );
+				return;
+			}
+
+			update_user_meta( $user_id, 'aio_login_pro__user_logged_in_token', array_values( $kept ) );
+			delete_user_meta( $user_id, 'aio_login_pro__user_logged_in_token_expires' );
+		}
+
+		/**
+		 * Revoke all remembered-2FA server tokens for a user.
+		 *
+		 * @param int $user_id User ID.
+		 */
+		private function revoke_all_remember_tokens( $user_id ) {
+			$user_id = (int) $user_id;
+			if ( $user_id <= 0 ) {
+				return;
+			}
+			delete_user_meta( $user_id, 'aio_login_pro__user_logged_in_token' );
+			delete_user_meta( $user_id, 'aio_login_pro__user_logged_in_token_expires' );
 		}
 
 		public function is_user_logged_in() {
-			global $blog_id;
-			$cookie_name = 'bid_' . $blog_id . '_aio_login_pro__two_factor_auth';
+			if ( ! ( $this->current_user instanceof \WP_User ) || (int) $this->current_user->ID <= 0 ) {
+				return false;
+			}
 
-			$cookie = false;
+			$current_id  = (int) $this->current_user->ID;
+			$cookie_name = $this->get_2fa_auth_cookie_name();
+			$cookie      = '';
 			if ( isset( $_COOKIE[ $cookie_name ] ) ) {
 				$cookie = sanitize_text_field( wp_unslash( $_COOKIE[ $cookie_name ] ) );
 			}
 
-			if ( ! $cookie ) {
+			if ( '' !== $cookie ) {
+				$parts = explode( '|', $cookie );
+				if ( 2 === count( $parts ) ) {
+					list( $user_id, $hash ) = $parts;
+					if ( absint( $user_id ) === $current_id && $this->is_remember_token_valid( $current_id, (string) $hash ) ) {
+						// Only drop the bridge once the browser itself sent the cookie.
+						// Same-request $_COOKIE injection must not clear it or the next page loops.
+						if ( $this->browser_sent_2fa_cookie() ) {
+							$bridge = get_user_meta( $current_id, 'aio_login_pro__2fa_auth_bridge', true );
+							if ( is_array( $bridge ) ) {
+								$bridge_token = isset( $bridge['token'] ) ? (string) $bridge['token'] : '';
+								if ( '' === $bridge_token || hash_equals( $bridge_token, (string) $hash ) ) {
+									delete_user_meta( $current_id, 'aio_login_pro__2fa_auth_bridge' );
+								}
+							}
+						}
+						return true;
+					}
+				}
+			}
+
+			// Short-lived bridge when Set-Cookie could not be sent on the verify request.
+			$bridge = get_user_meta( $current_id, 'aio_login_pro__2fa_auth_bridge', true );
+			if ( ! is_array( $bridge ) ) {
+				return false;
+			}
+			$bridge_token   = isset( $bridge['token'] ) ? (string) $bridge['token'] : '';
+			$bridge_expires = isset( $bridge['expires'] ) ? (int) $bridge['expires'] : 0;
+			if ( '' === $bridge_token || $bridge_expires < time() ) {
+				delete_user_meta( $current_id, 'aio_login_pro__2fa_auth_bridge' );
 				return false;
 			}
 
-			$cookie = explode( '|', $cookie );
-			if ( count( $cookie ) !== 2 ) {
+			if ( ! $this->is_remember_token_valid( $current_id, $bridge_token ) ) {
+				delete_user_meta( $current_id, 'aio_login_pro__2fa_auth_bridge' );
 				return false;
 			}
 
-			list( $user_id, $hash ) = $cookie;
-
-			if ( absint( $user_id ) !== absint( $this->current_user->ID ) ) {
-				return false;
+			// Promote bridge → real cookie when headers are free (post-verify admin/front request).
+			// Keep bridge until handoff / browser-sent cookie confirms storage (avoids OTP loop).
+			if ( ! headers_sent() ) {
+				$this->set_2fa_auth_cookie( $current_id, $bridge_token );
 			}
-
-			$user_secret = $this->get_user_hash();
-			if ( empty( $user_secret ) ) {
-				return false;
-			}
-
-			if ( $hash !== $user_secret ) {
-				return false;
-			}
-
 			return true;
+		}
+
+		/**
+		 * Whether the HTTP Cookie header from the browser includes the 2FA auth cookie.
+		 *
+		 * @return bool
+		 */
+		private function browser_sent_2fa_cookie() {
+			if ( empty( $_SERVER['HTTP_COOKIE'] ) ) {
+				return false;
+			}
+			$raw  = (string) wp_unslash( $_SERVER['HTTP_COOKIE'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$name = $this->get_2fa_auth_cookie_name();
+			return (bool) preg_match( '/(?:^|;\s*)' . preg_quote( $name, '/' ) . '=/', $raw );
+		}
+
+		/**
+		 * Append a one-time handoff flag so the next page can set the 2FA cookie with clean headers.
+		 *
+		 * @param string $redirect_to Redirect URL.
+		 * @param int    $user_id     User ID.
+		 * @return string
+		 */
+		private function append_2fa_cookie_handoff_arg( $redirect_to, $user_id ) {
+			$user_id = (int) $user_id;
+			$bridge  = get_user_meta( $user_id, 'aio_login_pro__2fa_auth_bridge', true );
+			if ( ! is_array( $bridge ) || empty( $bridge['token'] ) ) {
+				return $redirect_to;
+			}
+			// If the browser already has the cookie, no handoff needed.
+			if ( $this->browser_sent_2fa_cookie() ) {
+				return $redirect_to;
+			}
+			return add_query_arg(
+				array(
+					'aio_2fa_complete' => rawurlencode( wp_hash( (string) $bridge['token'] . '|' . $user_id ) ),
+				),
+				$redirect_to
+			);
+		}
+
+		/**
+		 * Consume ?aio_2fa_complete=… and set the real 2FA cookie (headers are free here).
+		 *
+		 * @return void
+		 */
+		public function maybe_complete_2fa_cookie_handoff() {
+			if ( empty( $_GET['aio_2fa_complete'] ) || ! is_user_logged_in() ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				return;
+			}
+
+			$user_id = (int) get_current_user_id();
+			if ( $user_id <= 0 ) {
+				return;
+			}
+
+			$this->current_user = wp_get_current_user();
+			$bridge             = get_user_meta( $user_id, 'aio_login_pro__2fa_auth_bridge', true );
+			if ( ! is_array( $bridge ) || empty( $bridge['token'] ) ) {
+				return;
+			}
+			$expires = isset( $bridge['expires'] ) ? (int) $bridge['expires'] : 0;
+			if ( $expires < time() ) {
+				delete_user_meta( $user_id, 'aio_login_pro__2fa_auth_bridge' );
+				return;
+			}
+
+			$provided = sanitize_text_field( wp_unslash( $_GET['aio_2fa_complete'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$expected = wp_hash( (string) $bridge['token'] . '|' . $user_id );
+			if ( ! hash_equals( $expected, $provided ) ) {
+				return;
+			}
+
+			$bridge_token = (string) $bridge['token'];
+			if ( ! $this->is_remember_token_valid( $user_id, $bridge_token ) ) {
+				delete_user_meta( $user_id, 'aio_login_pro__2fa_auth_bridge' );
+				return;
+			}
+
+			$this->set_2fa_auth_cookie( $user_id, $bridge_token );
+			delete_user_meta( $user_id, 'aio_login_pro__2fa_auth_bridge' );
+
+			$clean = remove_query_arg( 'aio_2fa_complete' );
+			wp_safe_redirect( $clean );
+			exit;
 		}
 
 		public static function get_verification_url( $redirect_to = '' ) {
@@ -369,10 +721,41 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				$args['redirect_to'] = wp_validate_redirect( $redirect_to, admin_url() );
 			}
 
-			return add_query_arg(
-				$args,
-				wp_login_url()
-			);
+			// Prefer the CWPAL slug URL when enabled. Avoids broken site_url()/wp_login_url()
+			// rewrites (Free-only path) that turn OTP form actions / redirects into a loop.
+			$login_base = self::get_login_base_url();
+
+			return add_query_arg( $args, $login_base );
+		}
+
+		/**
+		 * Login base URL for Email OTP (respects Change WP Admin Login slug).
+		 *
+		 * @return string
+		 */
+		private static function get_login_base_url() {
+			if ( 'on' === get_option( 'aio_login__cwpal_enable' ) ) {
+				if ( class_exists( '\AIO_Login\Change_WP_Admin_Login\Change_WP_Admin_Login' )
+					&& method_exists( '\AIO_Login\Change_WP_Admin_Login\Change_WP_Admin_Login', 'get_instance' )
+				) {
+					$cwpal = \AIO_Login\Change_WP_Admin_Login\Change_WP_Admin_Login::get_instance();
+					if ( $cwpal && method_exists( $cwpal, 'new_login_url' ) ) {
+						return $cwpal->new_login_url();
+					}
+				}
+
+				$slug = (string) get_option( 'rwl_page', 'login' );
+				$slug = trim( $slug, '/' );
+				if ( '' === $slug ) {
+					$slug = 'login';
+				}
+				if ( get_option( 'permalink_structure' ) ) {
+					return user_trailingslashit( home_url( '/' . $slug ) );
+				}
+				return home_url( '/' ) . '?' . rawurlencode( $slug );
+			}
+
+			return wp_login_url();
 		}
 
 		public function maybe_redirect_to_tfa( $redirect_to, $requested_redirect_to, $user ) {
@@ -529,7 +912,23 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				return true;
 			}
 
-			return isset( $GLOBALS['pagenow'] ) && 'wp-login.php' === $GLOBALS['pagenow'];
+			if ( isset( $GLOBALS['pagenow'] ) && 'wp-login.php' === $GLOBALS['pagenow'] ) {
+				return true;
+			}
+
+			// Change WP Login custom slug (pretty permalinks serve index.php, not wp-login.php).
+			$slug = (string) get_option( 'rwl_page', '' );
+			if ( '' === $slug ) {
+				return false;
+			}
+			$path = '';
+			if ( ! empty( $_SERVER['REQUEST_URI'] ) ) {
+				$parsed = wp_parse_url( esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) );
+				$path   = isset( $parsed['path'] ) ? untrailingslashit( (string) $parsed['path'] ) : '';
+			}
+			$login_path = untrailingslashit( (string) wp_parse_url( home_url( '/' . $slug ), PHP_URL_PATH ) );
+
+			return ( '' !== $path && '' !== $login_path && $path === $login_path );
 		}
 
 		/**
@@ -547,7 +946,51 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 			return 'on' === get_option( 'aio_login_pro__2fa_email_otp_enable', 'off' );
 		}
 
-		private function maybe_issue_email_otp() {
+		/**
+		 * Limited-user OTP CC: saved meta, else site admin email (matches UI default).
+		 *
+		 * @param int $user_id User ID.
+		 * @return string Valid email or empty.
+		 */
+		private function get_limited_user_otp_cc_email( $user_id ) {
+			$user_id = (int) $user_id;
+			$cc      = sanitize_email( (string) get_user_meta( $user_id, 'aio_login_pro__2fa_email_cc', true ) );
+			if ( empty( $cc ) || ! is_email( $cc ) ) {
+				$cc = sanitize_email( (string) get_option( 'admin_email', '' ) );
+			}
+			return ( ! empty( $cc ) && is_email( $cc ) ) ? $cc : '';
+		}
+
+		/**
+		 * Deliver OTP mail and a reliable copy to CC (Cc header alone is often dropped by SMTP).
+		 *
+		 * @param string       $recipient To address.
+		 * @param string       $subject   Subject.
+		 * @param string       $body      Body.
+		 * @param string[]     $headers   Headers (without Cc).
+		 * @param string       $cc_email  Optional CC address.
+		 * @return bool Whether the primary recipient mail was sent.
+		 */
+		private function send_otp_mail_with_cc( $recipient, $subject, $body, $headers, $cc_email = '' ) {
+			$recipient = sanitize_email( (string) $recipient );
+			$cc_email  = sanitize_email( (string) $cc_email );
+			$headers   = is_array( $headers ) ? $headers : array();
+
+			$sent = wp_mail( $recipient, $subject, $body, $headers );
+			if ( ! empty( $cc_email ) && is_email( $cc_email ) && 0 !== strcasecmp( $cc_email, $recipient ) ) {
+				// Separate message so the copy is not lost when providers strip Cc / match From.
+				wp_mail( $cc_email, $subject, $body, $headers );
+			}
+
+			return (bool) $sent;
+		}
+
+		/**
+		 * Send a login email OTP when needed.
+		 *
+		 * @param bool $force Bypass resend cooldown (caller already enforced it).
+		 */
+		private function maybe_issue_email_otp( $force = false ) {
 			if ( ! ( $this->current_user instanceof \WP_User ) ) {
 				return;
 			}
@@ -561,17 +1004,21 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				return;
 			}
 
-			$email_settings = get_option( 'aio_login_pro__2fa_email_settings', array() );
-			$cc_email       = '';
+			$email_settings  = get_option( 'aio_login_pro__2fa_email_settings', array() );
+			$resend_cooldown = isset( $email_settings['resend_cooldown'] ) ? max( 0, absint( $email_settings['resend_cooldown'] ) ) : 30;
+			// Avoid OTP email storms when the challenge reloads without a valid hash (e.g. cookie race).
+			if ( ! $force && $resend_cooldown > 0 && $last_sent > 0 && ( $now - $last_sent ) < $resend_cooldown ) {
+				return;
+			}
+			$cc_email = '';
 
 			if ( user_can( $user_id, 'manage_options' ) ) {
 				$admin_email = isset( $email_settings['admin_notification_email'] ) ? sanitize_email( $email_settings['admin_notification_email'] ) : '';
 				$recipient   = ! empty( $admin_email ) ? $admin_email : $this->current_user->user_email;
 			} else {
 				$user_recipient = sanitize_email( (string) get_user_meta( $user_id, 'aio_login_pro__2fa_email_recipient', true ) );
-				$user_cc        = sanitize_email( (string) get_user_meta( $user_id, 'aio_login_pro__2fa_email_cc', true ) );
 				$recipient      = ! empty( $user_recipient ) ? $user_recipient : $this->current_user->user_email;
-				$cc_email       = $user_cc;
+				$cc_email       = $this->get_limited_user_otp_cc_email( $user_id );
 			}
 
 			if ( empty( $recipient ) || ! is_email( $recipient ) ) {
@@ -584,7 +1031,7 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 			$subject    = isset( $email_settings['email_subject'] ) ? sanitize_text_field( $email_settings['email_subject'] ) : __( 'Your One-Time Verification Code', 'change-wp-admin-login' );
 			$template   = isset( $email_settings['email_template'] ) ? (string) $email_settings['email_template'] : '';
 			if ( empty( $template ) ) {
-				$template = "Hello {user_name},\n\nYour verification code is: {code}\n\nThis code will expire in {expiry} minutes.\n\nIf you did not request this code, please ignore this email.\n\nThanks,\n{site_name}\n{site_url}";
+				$template = self::get_default_email_otp_template();
 			}
 
 			$body = str_replace(
@@ -599,10 +1046,7 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				$template
 			);
 
-			$headers = array( 'Content-Type: text/plain; charset=UTF-8' );
-			if ( ! empty( $cc_email ) && is_email( $cc_email ) ) {
-				$headers[] = 'Cc: ' . $cc_email;
-			}
+			$headers      = array( 'Content-Type: text/plain; charset=UTF-8' );
 			$sender_name  = isset( $email_settings['sender_name'] ) ? sanitize_text_field( $email_settings['sender_name'] ) : '';
 			$sender_email = isset( $email_settings['sender_email'] ) ? sanitize_email( $email_settings['sender_email'] ) : '';
 			$from_name    = ! empty( $sender_name ) ? $sender_name : wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
@@ -617,19 +1061,16 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 			}
 			$headers[] = sprintf( 'From: %s <%s>', $from_name, $from_email );
 
-			$sent = wp_mail( $recipient, $subject, $body, $headers );
+			$sent = $this->send_otp_mail_with_cc( $recipient, $subject, $body, $headers, $cc_email );
 			if ( ! $sent ) {
-				$retry_headers = array( 'Content-Type: text/plain; charset=UTF-8' );
-				if ( ! empty( $cc_email ) && is_email( $cc_email ) ) {
-					$retry_headers[] = 'Cc: ' . $cc_email;
-				}
+				$retry_headers   = array( 'Content-Type: text/plain; charset=UTF-8' );
 				$retry_from_mail = sanitize_email( get_option( 'admin_email', '' ) );
 				if ( ! empty( $retry_from_mail ) && is_email( $retry_from_mail ) ) {
 					$retry_headers[] = sprintf( 'From: %s <%s>', $from_name, $retry_from_mail );
 				} else {
 					$retry_headers[] = sprintf( 'From: %s <%s>', $from_name, $from_email );
 				}
-				$sent = wp_mail( $recipient, $subject, $body, $retry_headers );
+				$sent = $this->send_otp_mail_with_cc( $recipient, $subject, $body, $retry_headers, $cc_email );
 			}
 
 			if ( ! $sent ) {
@@ -678,7 +1119,7 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 
 			delete_user_meta( $user_id, 'aio_login_pro__email_otp_hash' );
 			delete_user_meta( $user_id, 'aio_login_pro__email_otp_expires' );
-			$this->maybe_issue_email_otp();
+			$this->maybe_issue_email_otp( true );
 
 			$redirect_to = isset( $_GET['redirect_to'] ) ? wp_validate_redirect( esc_url_raw( wp_unslash( $_GET['redirect_to'] ) ), admin_url() ) : admin_url(); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			wp_safe_redirect(
@@ -694,28 +1135,59 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 			exit;
 		}
 
-		private function verify_email_otp( $otp ) {
-			$user_id    = (int) $this->current_user->ID;
-			$hash       = (string) get_user_meta( $user_id, 'aio_login_pro__email_otp_hash', true );
-			$expires_at = (int) get_user_meta( $user_id, 'aio_login_pro__email_otp_expires', true );
-			$attempts   = (int) get_user_meta( $user_id, 'aio_login_pro__email_otp_attempts', true );
+		/**
+		 * Verify submitted login email OTP.
+		 *
+		 * @param string $otp     Submitted code.
+		 * @param bool   $consume When true, clear the challenge after a successful match.
+		 * @return bool
+		 */
+		private function verify_email_otp( $otp, $consume = true ) {
+			$user_id      = (int) $this->current_user->ID;
+			$hash         = (string) get_user_meta( $user_id, 'aio_login_pro__email_otp_hash', true );
+			$expires_at   = (int) get_user_meta( $user_id, 'aio_login_pro__email_otp_expires', true );
+			$attempts     = (int) get_user_meta( $user_id, 'aio_login_pro__email_otp_attempts', true );
+			$cfg          = $this->get_otp_lockout_settings( $user_id );
+			$max_attempts = (int) $cfg['max_attempts'];
 
 			if ( empty( $hash ) || $expires_at < time() ) {
 				$this->wp_error->add( 'email_otp_expired', esc_html__( 'OTP expired. Please login again to receive a new code.', 'change-wp-admin-login' ) );
 				return false;
 			}
 
-			if ( ! wp_check_password( (string) $otp, $hash ) ) {
-				$attempts++;
-				update_user_meta( $user_id, 'aio_login_pro__email_otp_attempts', $attempts );
+			if ( $attempts >= $max_attempts ) {
+				$this->invalidate_login_email_otp_challenge( $user_id );
+				$this->wp_error->add( 'email_otp_exhausted', esc_html__( 'Too many invalid codes. Please login again to receive a new code.', 'change-wp-admin-login' ) );
 				return false;
 			}
 
+			if ( ! wp_check_password( (string) $otp, $hash ) ) {
+				$attempts++;
+				update_user_meta( $user_id, 'aio_login_pro__email_otp_attempts', $attempts );
+				if ( $attempts >= $max_attempts ) {
+					$this->invalidate_login_email_otp_challenge( $user_id );
+					$this->wp_error->add( 'email_otp_exhausted', esc_html__( 'Too many invalid codes. Please login again to receive a new code.', 'change-wp-admin-login' ) );
+				}
+				return false;
+			}
+
+			if ( $consume ) {
+				$this->invalidate_login_email_otp_challenge( $user_id );
+			}
+			return true;
+		}
+
+		/**
+		 * Drop the active login email-OTP challenge for a user.
+		 *
+		 * @param int $user_id User ID.
+		 */
+		private function invalidate_login_email_otp_challenge( $user_id ) {
+			$user_id = (int) $user_id;
 			delete_user_meta( $user_id, 'aio_login_pro__email_otp_hash' );
 			delete_user_meta( $user_id, 'aio_login_pro__email_otp_expires' );
 			delete_user_meta( $user_id, 'aio_login_pro__email_otp_attempts' );
 			delete_user_meta( $user_id, 'aio_login_pro__email_otp_last_sent' );
-			return true;
 		}
 
 		public function display_errors() {
@@ -726,12 +1198,52 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 			}
 		}
 
-		public function two_factor_authentication_logout() {
-			$cookie_name = 'bid_' . get_current_blog_id() . '_aio_login_pro__two_factor_auth';
+		/**
+		 * Clear this browser's remembered-2FA cookie and revoke only that device token.
+		 * Other browsers keep their own tokens (avoids forcing OTP after logout elsewhere).
+		 *
+		 * @param int $user_id Trusted user ID from core's wp_logout action (before current user is cleared).
+		 */
+		public function two_factor_authentication_logout( $user_id = 0 ) {
+			$user_id     = absint( $user_id );
+			$cookie_name = $this->get_2fa_auth_cookie_name();
+
+			$this_token = '';
 			if ( isset( $_COOKIE[ $cookie_name ] ) ) {
-				setcookie( $cookie_name, '', time() - YEAR_IN_SECONDS, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+				$parts = explode( '|', sanitize_text_field( wp_unslash( $_COOKIE[ $cookie_name ] ) ) );
+				if ( 2 === count( $parts ) ) {
+					$this_token = (string) $parts[1];
+				}
+			}
+
+			// Always clear this browser's remember cookie; ownership comes from the hook, not the cookie.
+			if ( ! headers_sent() ) {
+				$opts = array(
+					'expires'  => time() - YEAR_IN_SECONDS,
+					'path'     => COOKIEPATH,
+					'domain'   => COOKIE_DOMAIN,
+					'secure'   => is_ssl(),
+					'httponly' => true,
+					'samesite' => 'Lax',
+				);
+				setcookie( $cookie_name, '', $opts );
 				if ( SITECOOKIEPATH !== COOKIEPATH ) {
-					setcookie( $cookie_name, '', time() - YEAR_IN_SECONDS, SITECOOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+					$opts['path'] = SITECOOKIEPATH;
+					setcookie( $cookie_name, '', $opts );
+				}
+			}
+			unset( $_COOKIE[ $cookie_name ] );
+
+			if ( $user_id > 0 ) {
+				if ( '' !== $this_token ) {
+					$this->revoke_remember_token( $user_id, $this_token );
+				}
+				$bridge = get_user_meta( $user_id, 'aio_login_pro__2fa_auth_bridge', true );
+				if ( is_array( $bridge ) ) {
+					$bridge_token = isset( $bridge['token'] ) ? (string) $bridge['token'] : '';
+					if ( '' === $this_token || '' === $bridge_token || hash_equals( $bridge_token, $this_token ) ) {
+						delete_user_meta( $user_id, 'aio_login_pro__2fa_auth_bridge' );
+					}
 				}
 			}
 		}
@@ -780,9 +1292,8 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				$recipient   = ! empty( $admin_email ) ? $admin_email : $user->user_email;
 			} else {
 				$user_recipient = sanitize_email( (string) get_user_meta( $user_id, 'aio_login_pro__2fa_email_recipient', true ) );
-				$user_cc        = sanitize_email( (string) get_user_meta( $user_id, 'aio_login_pro__2fa_email_cc', true ) );
 				$recipient      = ! empty( $user_recipient ) ? $user_recipient : $user->user_email;
-				$cc_email       = $user_cc;
+				$cc_email       = $this->get_limited_user_otp_cc_email( $user_id );
 			}
 
 			if ( empty( $recipient ) || ! is_email( $recipient ) ) {
@@ -794,7 +1305,7 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 			$subject    = isset( $email_settings['email_subject'] ) ? sanitize_text_field( $email_settings['email_subject'] ) : __( 'Your One-Time Verification Code', 'change-wp-admin-login' );
 			$template   = isset( $email_settings['email_template'] ) ? (string) $email_settings['email_template'] : '';
 			if ( empty( $template ) ) {
-				$template = "Hello {user_name},\n\nYour verification code is: {code}\n\nThis code will expire in {expiry} minutes.\n\nIf you did not request this code, please ignore this email.\n\nThanks,\n{site_name}\n{site_url}";
+				$template = self::get_default_email_otp_template();
 			}
 
 			$body = str_replace(
@@ -809,10 +1320,7 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				$template
 			);
 
-			$headers = array( 'Content-Type: text/plain; charset=UTF-8' );
-			if ( ! empty( $cc_email ) && is_email( $cc_email ) ) {
-				$headers[] = 'Cc: ' . $cc_email;
-			}
+			$headers      = array( 'Content-Type: text/plain; charset=UTF-8' );
 			$sender_name  = isset( $email_settings['sender_name'] ) ? sanitize_text_field( $email_settings['sender_name'] ) : '';
 			$sender_email = isset( $email_settings['sender_email'] ) ? sanitize_email( $email_settings['sender_email'] ) : '';
 			$from_name    = ! empty( $sender_name ) ? $sender_name : wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
@@ -823,7 +1331,7 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 			}
 			$headers[] = sprintf( 'From: %s <%s>', $from_name, $from_email );
 
-			$sent = wp_mail( $recipient, $subject, $body, $headers );
+			$sent = $this->send_otp_mail_with_cc( $recipient, $subject, $body, $headers, $cc_email );
 			if ( ! $sent ) {
 				return new \WP_Error(
 					'aio_login_pro__error',
@@ -857,9 +1365,26 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				return new \WP_Error( 'aio_login_pro__error', esc_html__( 'OTP expired. Please request a new code.', 'change-wp-admin-login' ), array( 'status' => 400 ) );
 			}
 
+			if ( $attempts >= $max_attempts ) {
+				$this->invalidate_profile_email_otp_challenge( $user_id );
+				return new \WP_Error(
+					'aio_login_pro__error',
+					esc_html__( 'Too many invalid codes. Please request a new code.', 'change-wp-admin-login' ),
+					array( 'status' => 400 )
+				);
+			}
+
 			if ( ! wp_check_password( (string) $otp, $hash ) ) {
 				$attempts++;
 				update_user_meta( $user_id, 'aio_login_pro__profile_email_otp_attempts', $attempts );
+				if ( $attempts >= $max_attempts ) {
+					$this->invalidate_profile_email_otp_challenge( $user_id );
+					return new \WP_Error(
+						'aio_login_pro__error',
+						esc_html__( 'Too many invalid codes. Please request a new code.', 'change-wp-admin-login' ),
+						array( 'status' => 400 )
+					);
+				}
 				$remaining = max( 0, $max_attempts - $attempts );
 				return new \WP_Error(
 					'aio_login_pro__error',
@@ -872,16 +1397,36 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 				);
 			}
 
-			delete_user_meta( $user_id, 'aio_login_pro__profile_email_otp_hash' );
-			delete_user_meta( $user_id, 'aio_login_pro__profile_email_otp_expires' );
-			delete_user_meta( $user_id, 'aio_login_pro__profile_email_otp_attempts' );
-			delete_user_meta( $user_id, 'aio_login_pro__profile_email_otp_last_sent' );
+			$this->invalidate_profile_email_otp_challenge( $user_id );
 
 			update_user_meta( $user_id, 'aio_login_pro__2fa_user_method', 'email' );
 			delete_user_meta( $user_id, 'aio_login_pro__user_secret' );
 			update_user_meta( $user_id, 'aio_login_pro__two_factor_auth_enable', 'off' );
 
 			return true;
+		}
+
+		/**
+		 * Drop the active profile-setup email-OTP challenge for a user.
+		 *
+		 * @param int $user_id User ID.
+		 */
+		private function invalidate_profile_email_otp_challenge( $user_id ) {
+			$user_id = (int) $user_id;
+			delete_user_meta( $user_id, 'aio_login_pro__profile_email_otp_hash' );
+			delete_user_meta( $user_id, 'aio_login_pro__profile_email_otp_expires' );
+			delete_user_meta( $user_id, 'aio_login_pro__profile_email_otp_attempts' );
+			delete_user_meta( $user_id, 'aio_login_pro__profile_email_otp_last_sent' );
+		}
+
+		/**
+		 * Default 2FA email OTP body (translatable placeholders must stay literal).
+		 *
+		 * @return string
+		 */
+		public static function get_default_email_otp_template() {
+			/* translators: Placeholders {user_name}, {code}, {expiry}, {site_name}, and {site_url} must be kept unchanged. */
+			return __( "Hello {user_name},\n\nYour verification code is: {code}\n\nThis code will expire in {expiry} minutes.\n\nIf you did not request this code, please ignore this email.\n\nThanks,\n{site_name}\n{site_url}", 'change-wp-admin-login' );
 		}
 
 		public function is_aio_2fa_cookie_valid_for_user( $user_id ) {

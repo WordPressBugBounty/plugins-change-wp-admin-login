@@ -55,7 +55,7 @@
 				<p class="aio-login-pro__first-step__content">{{ $t('To protect your website from spam and bots, start by adding Google reCAPTCHA to your WordPress login page. First, register your site to generate your Site Key and Secret Key. After getting the keys, continue the setup to secure your site.') }}</p>
 				<h5 class="aio-login-pro__first-step__instruction">{{ $t('Instruction:') }}</h5>
 				<p class="aio-login-pro__first-step__instructions">{{ $t('1. Register your site and get the keys →') }} <a href="https://www.google.com/recaptcha/admin" target="_blank" class="aio-login-pro__first-step__doc-link">{{ $t('Click Here') }}</a></p>
-				<p class="aio-login-pro__first-step__instructions">{{ $t('2. Need help creating keys? →') }} <a href="https://aiologin.com/docs/wordpress-login-security/setting-up-google-recaptcha/" target="_blank" class="aio-login-pro__first-step__doc-link">{{ $t('Click Here') }}</a></p>
+				<p class="aio-login-pro__first-step__instructions">{{ $t('2. Need help creating keys? →') }} <a href="https://aiologin.com/docs/wordpress-login-security/setting-up-google-recaptcha/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=docs&utm_content=recaptcha-popup_setup-guide" target="_blank" class="aio-login-pro__first-step__doc-link">{{ $t('Click Here') }}</a></p>
 				<p class="aio-login-pro__first-step__next-step-note">{{ $t('3. After getting the Google reCAPTCHA Site Key and Secret Key, click Next to input these credentials.') }}</p>
 			</div>
 

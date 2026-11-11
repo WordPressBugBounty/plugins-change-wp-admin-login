@@ -178,7 +178,7 @@ if ( ! class_exists( 'AIO_Login\\AIO_Login' ) ) {
 		 * Activate plugin.
 		 */
 		public function activate_plugin() {
-			Helper::create_table(
+			$attempts_ok = Helper::create_table(
 				'login_attempts',
 				array(
 					'user_login' => 'varchar(255) NOT NULL',
@@ -187,10 +187,11 @@ if ( ! class_exists( 'AIO_Login\\AIO_Login' ) ) {
 					'city'       => 'varchar(255) NOT NULL',
 					'time'       => 'VARCHAR(255) NOT NULL',
 					'user_agent' => 'varchar(255) NOT NULL',
-					'status'     => 'varchar(255) NOT NULL DEFAULT ""',
+					// Single-quoted default — ANSI_QUOTES mode rejects DEFAULT "".
+					'status'     => "varchar(255) NOT NULL DEFAULT ''",
 				)
 			);
-			Helper::create_table(
+			$lockouts_ok = Helper::create_table(
 				'login_lockouts',
 				array(
 					'ip_address' => 'varchar(255) NOT NULL',
@@ -200,6 +201,10 @@ if ( ! class_exists( 'AIO_Login\\AIO_Login' ) ) {
 					'user_agent' => 'varchar(255) NOT NULL',
 				)
 			);
+
+			if ( $attempts_ok && $lockouts_ok ) {
+				update_option( 'aio_login__update', 'true' );
+			}
 
 			update_option( 'aio_login__version', AIO_LOGIN__VERSION );
 
@@ -351,11 +356,24 @@ if ( ! class_exists( 'AIO_Login\\AIO_Login' ) ) {
 		}
 
 		/**
-		 * If activation hook not triggered.
+		 * If activation hook not triggered (or tables missing after a failed create).
 		 */
 		public function if_activation_hook_not_triggered() {
-			if ( is_admin() && 'true' !== get_option( 'aio_login__update' ) ) {
-				Helper::create_table(
+			if ( ! is_admin() ) {
+				return;
+			}
+
+			global $wpdb;
+			$attempts_table = $wpdb->prefix . 'aio_login_login_attempts';
+			$lockouts_table = $wpdb->prefix . 'aio_login_login_lockouts';
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Activation repair check.
+			$attempts_missing = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $attempts_table ) ) !== $attempts_table;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Activation repair check.
+			$lockouts_missing = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $lockouts_table ) ) !== $lockouts_table;
+			$needs_setup      = ( 'true' !== get_option( 'aio_login__update' ) ) || $attempts_missing || $lockouts_missing;
+
+			if ( $needs_setup ) {
+				$attempts_ok = Helper::create_table(
 					'login_attempts',
 					array(
 						'user_login' => 'varchar(255) NOT NULL',
@@ -364,10 +382,11 @@ if ( ! class_exists( 'AIO_Login\\AIO_Login' ) ) {
 						'city'       => 'varchar(255) NOT NULL',
 						'time'       => 'VARCHAR(255) NOT NULL',
 						'user_agent' => 'varchar(255) NOT NULL',
-						'status'     => 'varchar(255) NOT NULL DEFAULT ""',
+						// Single-quoted default — ANSI_QUOTES mode rejects DEFAULT "".
+						'status'     => "varchar(255) NOT NULL DEFAULT ''",
 					)
 				);
-				Helper::create_table(
+				$lockouts_ok = Helper::create_table(
 					'login_lockouts',
 					array(
 						'ip_address' => 'varchar(255) NOT NULL',
@@ -380,7 +399,12 @@ if ( ! class_exists( 'AIO_Login\\AIO_Login' ) ) {
 
 				\AIO_Login\Passwordless_Otp\OTP_Settings::set_defaults();
 
-				update_option( 'aio_login__update', 'true' );
+				// Only mark complete when both tables created successfully (allows retry).
+				if ( $attempts_ok && $lockouts_ok ) {
+					update_option( 'aio_login__update', 'true' );
+				} else {
+					delete_option( 'aio_login__update' );
+				}
 			}
 
 			if ( ! get_option( 'aio_login__version' ) ) {

@@ -98,7 +98,7 @@
 								<span>{{ $t('Cloudflare turnstile') }}</span>
 							</div>
 						</div>
-						<a class="aio-login-freemius-popup__cta" target="_blank" href="https://aiologin.com/pricing/?utm_source=plugin&utm_medium=pro_pop_up&utm_campaign=plugin">{{ popupCtaLabel }}</a>
+						<a class="aio-login-freemius-popup__cta" target="_blank" href="https://aiologin.com/pricing/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=dashboard_pro-popup">{{ popupCtaLabel }}</a>
 					</div>
 				</div>
 			</template>

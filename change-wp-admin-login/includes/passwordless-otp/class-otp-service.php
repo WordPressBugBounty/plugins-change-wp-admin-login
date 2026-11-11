@@ -842,7 +842,8 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 			$ua       = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
 
 			return sprintf(
-				"IP: %s\nLocation: %s, %s\nBrowser: %s",
+				/* translators: 1: IP address, 2: city name, 3: country name, 4: browser user agent */
+				__( "IP: %1\$s\nLocation: %2\$s, %3\$s\nBrowser: %4\$s", 'change-wp-admin-login' ),
 				$ip,
 				$location['city'] ?? '',
 				$location['country'] ?? '',

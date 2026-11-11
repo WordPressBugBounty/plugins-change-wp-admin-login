@@ -4,7 +4,7 @@ Tags: login url, login security, custom login, 2fa, recaptcha
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.5.1
+Stable tag: 2.5.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,7 +15,7 @@ Secure and customize your WordPress login page with a custom login URL, 2FA, CAP
 = WordPress Login Page Plugin =
 All In One Login helps you protect and customize your WordPress login experience. Change the login URL, add Email 2FA or Email OTP, block or allow IPs, review activity logs, and style the login page with templates.
 
-[Documentation](https://aiologin.com/docs/?utm_source=wp_org&utm_medium=readme&utm_campaign=docs) | [Pro features](https://aiologin.com/pricing/?utm_source=wp_org&utm_medium=readme&utm_campaign=pricing)
+[Documentation](https://aiologin.com/docs/?utm_source=wordpress.org&utm_medium=wp-org-listing&utm_campaign=readme&utm_content=link_top) | [Pro features](https://aiologin.com/pricing/?utm_source=wordpress.org&utm_medium=wp-org-listing&utm_campaign=readme&utm_content=link_top)
 
 https://youtu.be/kDWrQNvZO0s?si=OL1hbiZXC0AD0S3t
 
@@ -43,10 +43,10 @@ Secure your site by changing the default wp-login.php URL. Hide the WordPress lo
 Protect your WordPress login page from spam and bots. Add Google reCAPTCHA v2 or v3 to your WP-Admin for secure authentication and reduce automated login attempts.
 
 * **Login and Logout Redirection**
-Control where users are redirected after login and logout by creating custom redirection rules for all users, user roles, or specific users.
+Control where users are redirected after login and logout with all-users redirection rules. Per-user / per-role matching and rule Order priority are available in AIO Login Pro.
 
 * **Login Page Customizer** 
-Transform your WordPress login page with live preview customization. Change logos, colors, backgrounds, and layouts without coding.
+Transform your WordPress login page with live preview customization. Change logos, colors, backgrounds, layouts, and choose Inherit or free Google Fonts (Roboto, Open Sans) without coding.
 
 * **User Enumeration Protection**
 Block attackers from discovering WordPress usernames through author or query string requests. This prevents exposure of valid usernames and strengthens login security against brute-force attacks.
@@ -74,6 +74,9 @@ Add an extra security layer with email one-time passwords (OTP). Users receive a
 
 = ✨Pro Version Unlocks (everything in Free, plus): =
 
+* **Advanced Login Redirection**
+Create per-user and per-role login/logout redirection rules, plus Order priority for matching rules, beyond Free's all-users rules.
+
 * **2FA Backup Codes & Grace Period**
 Never get locked out! Generate one-time backup codes and set grace periods for a smooth 2FA rollout across your user base.
 
@@ -86,8 +89,8 @@ Connect with Zapier, Make, n8n, or custom APIs. Send security events to HTTPS en
 * **Login Templates**
 Choose from professionally designed login page templates. Apply modern, minimalist, or professional designs instantly.
 
-* **Google Fonts Integration**
-Access over 1,900 Google Fonts to match your login page typography with your brand. Customize fonts across all login elements.
+* **Full Google Fonts Catalog (Pro)**
+Unlock the full Google Fonts catalog (1,900+ families) beyond Free's Inherit, Roboto, and Open Sans options. Apply any catalog font across login form text.
 
 * **WooCommerce Login Integration**
 Enable social login and passwordless Login Links on WooCommerce account and checkout pages. Support Google, Facebook, Apple, Discord, Microsoft, and LINE.
@@ -277,9 +280,31 @@ Privacy Policy: [Freemius Privacy Policy](https://freemius.com/privacy/)
 
 Terms of Service: [Freemius Terms of Service](https://freemius.com/terms/)
 
+* **Site mail (wp_mail)**
+
+Passwordless email OTP and email-based 2FA send verification codes through WordPress’s `wp_mail()` transport (the site’s configured mailer / SMTP). Message content may include the recipient address, OTP code, site name/URL, and optional device summary (IP, approximate location labels, and browser user agent). Mail is sent only when a user or administrator triggers login/setup verification.
+
+* **Configured redirect URL check**
+
+When evaluating login/logout redirection rules, the plugin may perform a server-side HTTP HEAD request to an administrator-configured target URL to test reachability. Only URLs that pass WordPress unsafe-URL checks are contacted. No visitor browsing data is sent to third parties for this check beyond the normal HTTP request metadata to that chosen URL.
+
 = Privacy Policy =
 
-All In One Login may process information when you use its features or connect to third-party services. For more information about how we collect, use, and handle data, please read our [All In One Login Privacy Policy](https://aiologin.com/privacy-policy/).
+All In One Login may process information when you use its features or connect to third-party services. For more information about how we collect, use, and handle data, please read our [All In One Login Privacy Policy](https://aiologin.com/privacy-policy/?utm_source=wordpress.org&utm_medium=wp-org-listing&utm_campaign=readme&utm_content=link_body).
+
+Locally, the plugin may store login attempt/lockout records, plugin settings, and per-user 2FA / remembered-device state needed to operate security features. Administrators control feature enablement; Freemius opt-in is separate and consent-based.
+
+== Development / Source ==
+
+Human-readable admin UI source for the Vue application lives in the `src/` directory shipped with this plugin. Build tooling is in `package.json` and `webpack.config.js`.
+
+To rebuild the minified admin assets from source:
+
+1. Install Node.js 18+ and npm.
+2. From the plugin root, run `npm install`.
+3. Run `npm run build` to regenerate `assets/js/app.js` and related CSS.
+
+Development contact and product docs: [https://aiologin.com/docs/](https://aiologin.com/docs/?utm_source=wordpress.org&utm_medium=wp-org-listing&utm_campaign=readme&utm_content=link_body)
 
 == Other Plugins by Us ==
 
@@ -289,7 +314,7 @@ All In One Login may process information when you use its features or connect to
 
 == Technical Documentation ==
 
-Visit our [All In One Login Documentation](https://aiologin.com/docs/) for step-by-step instructions on securing and customizing your WordPress login page.
+Visit our [All In One Login Documentation](https://aiologin.com/docs/?utm_source=wordpress.org&utm_medium=wp-org-listing&utm_campaign=readme&utm_content=link_body) for step-by-step instructions on securing and customizing your WordPress login page.
 
 == Need Help? Get Expert Assistance ==
 
@@ -353,7 +378,7 @@ Yes. All In One Login includes user enumeration protection to help prevent visit
 
 = Where can I find documentation and support for All In One Login? =
 
-Visit the [All In One Login website](https://aiologin.com/) to find plugin information, documentation, and support resources.
+Visit the [All In One Login website](https://aiologin.com/?utm_source=wordpress.org&utm_medium=wp-org-listing&utm_campaign=readme&utm_content=link_body) to find plugin information, documentation, and support resources.
 
 == Screenshots ==
 
@@ -370,13 +395,30 @@ Visit the [All In One Login website](https://aiologin.com/) to find plugin infor
 12. Email-Based Two-Factor Authentication (2FA)
 
 == Changelog ==
+= 2.5.2 – Nov 11, 2026 =
+* Improvement: Improved multisite REST API permission checks and access control.
+* Improvement: Improved plugin activation and database table creation reliability.
+* Improvement: Improved internationalization and translation compatibility.
+* Improvement: Added Roboto and Open Sans font options to the Customizer.
+* Fix: Prevented Email OTP from redirecting other already-verified browsers to the Enter Code screen.
+* Fix: Ensured logging out from one browser does not trigger 2FA verification in other browsers by implementing per-device remember tokens.
+* Fix: Preserved existing login sessions during plugin updates without requiring users to re-verify 2FA (legacy remember-token migration – AIOL-809).
+* Fix: Restricted non-admin users to viewing only OTP Receive Email and CC Email fields under Authentication Methods, hiding site-wide Email OTP settings.
+* Fix: Resolved an incorrect URL match in the Change WP Admin Login URL filter when the plugin folder name contains "wp-admin".
+* Fix: Fixed incorrect active sidebar navigation highlighting.
+* Fix: Removed the Pro-only Order field from Free redirect rule forms.
+* Fix: Fixed the plugin version displaying 2.5.1 instead of 2.5.2.
+* Fix: Fixed an undefined $input_id PHP warning in the Google Fonts Customizer control.
+* Fix: Resolved Customizer options becoming hidden when Change WP Login is enabled.
+* Compatibility: Verified compatibility with WordPress 7.1.4.
+
 = 2.5.1 – Oct 30, 2026 =
 * WordPress.org compliance and Plugin Check cleanup.
 * Harden 2FA settings REST, OTP anti-enumeration, and admin email localization.
 * Safer Free uninstall (no Pro option wipe); SSL verify on redirect URL checks.
 * Pair-guard notice dismiss persistence; network settings scripts extracted from HEREDOC.
 * Show AIO Login Customize panel under Appearance → Customize.
-* Move Login Redirection Order UI/logic to Pro; Free no longer ships Order feature code.
+* Login Redirection: Free keeps all-users rules; Order priority and per-user/per-role matching remain Pro.
 * Readme external services, Free/Pro IP docs, and packaging metadata updates.
 
 = 2.5.0 – Oct 26, 2026 =

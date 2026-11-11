@@ -37,6 +37,7 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			add_action( 'login_footer', array( $this, 'output_customizer_preview_settings' ), 20 );
 			add_action( 'customize_controls_enqueue_scripts', array( $this, 'customize_controls_enqueue_scripts' ) );
 			add_action( 'customize_save_after', array( $this, 'customize_save_after' ) );
+			// Intentionally do not pipe WordPress Additional CSS onto wp-login.php (WP.org G8 / arbitrary CSS).
 		}
 
 		/**
@@ -60,11 +61,30 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 		}
 
 		/**
-		 * Customizer Google Fonts catalog (non-Inherit).
+		 * Full Google Fonts catalog (non-Inherit beyond Free’s two fonts).
+		 *
+		 * Free defaults off — full catalog lives in Pro (Guideline 5).
 		 */
 		private function plan_allows_customizer_google_fonts() {
-			/** Google Fonts catalog ships only in the Pro add-on (Guideline 5). */
 			return (bool) apply_filters( 'aio_login_plan_allows_customizer_google_fonts', false );
+		}
+
+		/**
+		 * Free-tier Google Fonts (plus Inherit). Full catalog is Pro-only.
+		 *
+		 * @return array<int, string>
+		 */
+		private function get_free_google_font_slugs() {
+			return array( 'Roboto', 'Open Sans' );
+		}
+
+		/**
+		 * Allowed font families on Free (Inherit + two Google Fonts).
+		 *
+		 * @return array<int, string>
+		 */
+		private function get_free_font_family_allowlist() {
+			return array_merge( array( 'Inherit' ), $this->get_free_google_font_slugs() );
 		}
 
 		/**
@@ -82,7 +102,7 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 		}
 
 		/**
-		 * When plan does not include Google Fonts, only Inherit is allowed.
+		 * When full catalog is locked, only Free allowlist fonts are returned.
 		 *
 		 * @param mixed $value Stored option value.
 		 * @return string
@@ -91,8 +111,8 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			if ( $this->plan_allows_customizer_google_fonts() ) {
 				return $value;
 			}
-			$free = 'Inherit';
-			return (string) $value === (string) $free ? $value : $free;
+			$allowed = $this->get_free_font_family_allowlist();
+			return in_array( (string) $value, $allowed, true ) ? $value : 'Inherit';
 		}
 
 		/**
@@ -120,7 +140,8 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 				$f_raw = get_option( 'aio_login_el_text_font_family', 'Inherit' );
 				add_filter( 'option_aio_login_el_text_font_family', array( $this, 'filter_option_font_family_when_free' ), 10, 1 );
 
-				if ( (string) $f_raw !== 'Inherit' ) {
+				$allowed = $this->get_free_font_family_allowlist();
+				if ( ! in_array( (string) $f_raw, $allowed, true ) ) {
 					update_option( 'aio_login_el_text_font_family', 'Inherit', false );
 					$existing = get_option( 'aio_login_elements_settings', array() );
 					if ( is_array( $existing ) ) {
@@ -146,17 +167,17 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 		}
 
 		/**
-		 * Sanitize font family option; force Inherit when plan does not include Google Fonts.
+		 * Sanitize font family option; Free allowlist when full catalog is locked.
 		 *
 		 * @param mixed $value Value.
 		 * @return string
 		 */
 		public function sanitize_login_font_family_option( $value ) {
 			$value = is_string( $value ) ? sanitize_text_field( $value ) : '';
-			if ( ! $this->plan_allows_customizer_google_fonts() && 'Inherit' !== $value ) {
-				return 'Inherit';
+			if ( $this->plan_allows_customizer_google_fonts() ) {
+				return $value;
 			}
-			return $value;
+			return in_array( $value, $this->get_free_font_family_allowlist(), true ) ? $value : 'Inherit';
 		}
 
 		/**
@@ -352,7 +373,7 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 					'title'       => __( 'AIO Login Customize', 'change-wp-admin-login' ),
 					'priority'    => 35,
 					'capability'  => is_multisite() ? 'manage_network_options' : 'manage_options',
-					'description' => __( 'Customize your login screen with live preview (themes, logo, form, footer links, fonts, and WordPress Additional CSS).', 'change-wp-admin-login' ),
+					'description' => __( 'Customize your login screen with live preview (themes, logo, form, footer links, and fonts).', 'change-wp-admin-login' ),
 				)
 			);
 
@@ -365,51 +386,8 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			$this->register_button( $wp_customize );
 			$this->register_form_footer( $wp_customize );
 			$this->register_typography( $wp_customize );
-			$this->register_custom_css_link( $wp_customize );
+			// Custom CSS / Additional CSS bridge removed (WP.org: no arbitrary CSS on login).
 			$this->register_reset_section( $wp_customize );
-		}
-
-		/**
-		 * Menu item that opens WordPress core Additional CSS (no custom CSS stored by this plugin).
-		 *
-		 * @param \WP_Customize_Manager $wp_customize Customizer.
-		 */
-		private function register_custom_css_link( $wp_customize ) {
-			require_once AIO_LOGIN__DIR_PATH . 'includes/login-customization/class-customize-control-additional-css-link.php';
-
-			if ( ! $wp_customize->get_setting( 'aio_login_additional_css_link_ui' ) ) {
-				$wp_customize->add_setting(
-					'aio_login_additional_css_link_ui',
-					array(
-						'type'              => 'option',
-						'default'           => '',
-						'sanitize_callback' => '__return_empty_string',
-						'transport'         => 'postMessage',
-					)
-				);
-			}
-
-			$wp_customize->add_section(
-				'aio_login_custom_css',
-				array(
-					'title'       => __( 'Custom CSS', 'change-wp-admin-login' ),
-					'panel'       => 'aio_login_customizer',
-					'priority'    => 90,
-					'description' => __( 'Login page CSS is managed with WordPress Additional CSS. Use the button below to open it.', 'change-wp-admin-login' ),
-				)
-			);
-
-			$wp_customize->add_control(
-				new Customize_Control_Additional_Css_Link(
-					$wp_customize,
-					'aio_login_additional_css_link_ui',
-					array(
-						'section'     => 'aio_login_custom_css',
-						'label'       => __( 'WordPress Additional CSS', 'change-wp-admin-login' ),
-						'description' => __( 'Opens the built-in Additional CSS editor. CSS is saved by WordPress, not by this plugin.', 'change-wp-admin-login' ),
-					)
-				)
-			);
 		}
 
 		/**
@@ -554,18 +532,18 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 
 			// New Customizer-safe options (synced into aio_login_elements_settings on save).
 			$opt( 'aio_login_el_text_font_family', 'Inherit', array( $this, 'sanitize_login_font_family_option' ) );
-			$opt( 'aio_login_el_background_repeat', 'no-repeat', 'sanitize_text_field' );
-			$opt( 'aio_login_el_background_position', 'center center', 'sanitize_text_field' );
-			$opt( 'aio_login_el_background_size', 'cover', 'sanitize_text_field' );
+			$opt( 'aio_login_el_background_repeat', 'no-repeat', array( $this, 'sanitize_background_repeat' ) );
+			$opt( 'aio_login_el_background_position', 'center center', array( $this, 'sanitize_background_position' ) );
+			$opt( 'aio_login_el_background_size', 'cover', array( $this, 'sanitize_background_size' ) );
 
 			$opt( 'aio_login_el_form_transparent', false, array( $this, 'sanitize_checkbox_bool' ) );
 			$opt( 'aio_login_el_form_width', '', 'absint' );
 			$opt( 'aio_login_el_form_min_height', '', 'absint' );
 			$opt( 'aio_login_el_form_border_radius', '', 'absint' );
-			$opt( 'aio_login_el_form_shadow', '', 'sanitize_text_field' );
+			$opt( 'aio_login_el_form_shadow', '', array( $this, 'sanitize_box_shadow_preset' ) );
 			$opt( 'aio_login_el_form_shadow_opacity', '0.15', array( $this, 'sanitize_float_0_1' ) );
-			$opt( 'aio_login_el_form_padding', '', 'sanitize_text_field' );
-			$opt( 'aio_login_el_form_border', '', 'sanitize_text_field' );
+			$opt( 'aio_login_el_form_padding', '', array( $this, 'sanitize_css_padding_shorthand' ) );
+			$opt( 'aio_login_el_form_border', '', array( $this, 'sanitize_css_border_shorthand' ) );
 
 			$opt( 'aio_login_el_btn_bg_color', '', array( $this, 'sanitize_hex_color_allow_empty' ) );
 			$opt( 'aio_login_el_btn_hover_color', '', array( $this, 'sanitize_hex_color_allow_empty' ) );
@@ -575,7 +553,7 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			$opt( 'aio_login_el_btn_padding', '', array( $this, 'sanitize_css_padding_shorthand' ) );
 			$opt( 'aio_login_el_btn_padding_tb', '', 'absint' );
 			$opt( 'aio_login_el_btn_border_radius', '', 'absint' );
-			$opt( 'aio_login_el_btn_shadow', '', 'sanitize_text_field' );
+			$opt( 'aio_login_el_btn_shadow', '', array( $this, 'sanitize_box_shadow_preset' ) );
 			$opt( 'aio_login_el_btn_shadow_opacity', '0.2', array( $this, 'sanitize_float_0_1' ) );
 			$opt( 'aio_login_el_btn_text_size', '', 'absint' );
 
@@ -583,10 +561,10 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			$opt( 'aio_login_el_remember_label_color', '', array( $this, 'sanitize_hex_color_allow_empty' ) );
 			$opt( 'aio_login_el_label_font_size', '', 'absint' );
 			$opt( 'aio_login_el_remember_font_size', '', 'absint' );
-			$opt( 'aio_login_el_input_margin', '', 'sanitize_text_field' );
+			$opt( 'aio_login_el_input_margin', '', array( $this, 'sanitize_css_padding_shorthand' ) );
 			$opt( 'aio_login_el_input_bg_color', '', array( $this, 'sanitize_hex_color_allow_empty' ) );
 			$opt( 'aio_login_el_input_text_color', '', array( $this, 'sanitize_hex_color_allow_empty' ) );
-			$opt( 'aio_login_el_input_width', '', 'sanitize_text_field' );
+			$opt( 'aio_login_el_input_width', '', array( $this, 'sanitize_css_dimension' ) );
 			$opt( 'aio_login_el_link_color', '', array( $this, 'sanitize_hex_color_allow_empty' ) );
 		}
 
@@ -648,26 +626,34 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 		}
 
 		/**
-		 * Full Google Fonts catalog for the Customizer dropdown (bundled JSON from fonts.google.com metadata).
+		 * Font family choices for the Customizer grid.
+		 *
+		 * Free: Inherit + 2 Google Fonts. Pro (unlocked): full catalog from Pro JSON.
 		 *
 		 * @return array<string,string> Value => label.
 		 */
 		private function get_google_font_family_choices() {
-			static $choices = null;
-			if ( null !== $choices ) {
-				return $choices;
-			}
 			$choices = array(
 				'Inherit' => __( 'Inherit (Theme/WP Default)', 'change-wp-admin-login' ),
 			);
-			$file = apply_filters(
-				'aio_login_google_fonts_families_json',
-				AIO_LOGIN__DIR_PATH . 'includes/login-customization/data/google-fonts-families.json'
-			);
-			if ( ! is_readable( $file ) ) {
+			foreach ( $this->get_free_google_font_slugs() as $font ) {
+				$choices[ $font ] = $font;
+			}
+
+			if ( ! $this->plan_allows_customizer_google_fonts() ) {
 				return $choices;
 			}
-			$decoded = json_decode( (string) file_get_contents( $file ), true );
+
+			/**
+			 * Path to full Google Fonts families JSON (Pro). Free does not ship the catalog file.
+			 *
+			 * @param string $path Absolute path or empty.
+			 */
+			$file = (string) apply_filters( 'aio_login_google_fonts_families_json', '' );
+			if ( '' === $file || ! is_readable( $file ) ) {
+				return $choices;
+			}
+			$decoded = json_decode( (string) file_get_contents( $file ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local plugin data file.
 			if ( ! is_array( $decoded ) ) {
 				return $choices;
 			}
@@ -680,6 +666,11 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			return $choices;
 		}
 
+		/**
+		 * Typography section — same font grid UI as before (not a dropdown).
+		 *
+		 * @param \WP_Customize_Manager $wp_customize Customizer.
+		 */
 		private function register_typography( $wp_customize ) {
 			require_once AIO_LOGIN__DIR_PATH . 'includes/login-customization/class-customize-control-google-fonts-grid.php';
 
@@ -692,17 +683,13 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 					'panel'       => 'aio_login_customizer',
 					'priority'    => 80,
 					'description' => $fonts_unlocked
-						? __( 'Pick any font from the Google Fonts catalog (~1,900 families). Applies across the login form text.', 'change-wp-admin-login' )
-						: __( 'The full Google Fonts catalog unlocks on Professional or Business (tier 3+). Inherit stays available on all plans.', 'change-wp-admin-login' ),
+						? __( 'Pick any font from the Google Fonts catalog. Applies across the login form text.', 'change-wp-admin-login' )
+						: __( 'Choose Inherit or one of the free Google Fonts. The full catalog unlocks with AIO Login Pro.', 'change-wp-admin-login' ),
 				)
 			);
 
 			// Setting registered in register_all_settings() with sanitize_login_font_family_option.
-
-			$font_choices = $fonts_unlocked
-				? $this->get_google_font_family_choices()
-				: array( 'Inherit' => __( 'Inherit (Theme/WP Default)', 'change-wp-admin-login' ) );
-
+			// Free choices (Inherit + 2 fonts) are all selectable. Full catalog only when Pro unlocks.
 			$wp_customize->add_control(
 				new Customize_Control_Google_Fonts_Grid(
 					$wp_customize,
@@ -710,8 +697,8 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 					array(
 						'section'    => $section,
 						'label'      => __( 'Font family', 'change-wp-admin-login' ),
-						'choices'    => $font_choices,
-						'has_pro'    => $fonts_unlocked,
+						'choices'    => $this->get_google_font_family_choices(),
+						'has_pro'    => true,
 						'free_value' => 'Inherit',
 					)
 				)
@@ -948,8 +935,9 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 				'aio_login_el_form_shadow',
 				array(
 					'section' => $section,
-					'label'   => __( 'Shadow (e.g. 0 10px 30px)', 'change-wp-admin-login' ),
-					'type'    => 'text',
+					'label'   => __( 'Shadow', 'change-wp-admin-login' ),
+					'type'    => 'select',
+					'choices' => $this->get_box_shadow_preset_choices(),
 				)
 			);
 
@@ -1077,8 +1065,9 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 				'aio_login_el_btn_shadow',
 				array(
 					'section' => $section,
-					'label'   => __( 'Shadow (e.g. 0 8px 20px)', 'change-wp-admin-login' ),
-					'type'    => 'text',
+					'label'   => __( 'Shadow', 'change-wp-admin-login' ),
+					'type'    => 'select',
+					'choices' => $this->get_box_shadow_preset_choices(),
 				)
 			);
 
@@ -1264,20 +1253,134 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 		}
 
 		/**
-		 * CSS padding shorthand for buttons (blocks obvious injection).
+		 * Allowed box-shadow offset presets (color/opacity applied separately in CSS).
+		 *
+		 * @return array<string,string>
+		 */
+		public function get_box_shadow_preset_choices() {
+			return array(
+				''             => __( 'None', 'change-wp-admin-login' ),
+				'0 2px 8px'    => __( 'Soft (0 2px 8px)', 'change-wp-admin-login' ),
+				'0 4px 12px'   => __( 'Light (0 4px 12px)', 'change-wp-admin-login' ),
+				'0 8px 20px'   => __( 'Medium (0 8px 20px)', 'change-wp-admin-login' ),
+				'0 10px 30px'  => __( 'Strong (0 10px 30px)', 'change-wp-admin-login' ),
+				'0 12px 40px'  => __( 'Heavy (0 12px 40px)', 'change-wp-admin-login' ),
+			);
+		}
+
+		/**
+		 * Sanitize background-repeat enum.
+		 *
+		 * @param mixed $value Value.
+		 * @return string
+		 */
+		public function sanitize_background_repeat( $value ) {
+			$value   = is_string( $value ) ? sanitize_text_field( $value ) : '';
+			$allowed = array( 'no-repeat', 'repeat', 'repeat-x', 'repeat-y' );
+			return in_array( $value, $allowed, true ) ? $value : 'no-repeat';
+		}
+
+		/**
+		 * Sanitize background-position enum.
+		 *
+		 * @param mixed $value Value.
+		 * @return string
+		 */
+		public function sanitize_background_position( $value ) {
+			$value   = is_string( $value ) ? sanitize_text_field( $value ) : '';
+			$allowed = array( 'left top', 'center center', 'right top' );
+			return in_array( $value, $allowed, true ) ? $value : 'center center';
+		}
+
+		/**
+		 * Sanitize background-size enum.
+		 *
+		 * @param mixed $value Value.
+		 * @return string
+		 */
+		public function sanitize_background_size( $value ) {
+			$value   = is_string( $value ) ? sanitize_text_field( $value ) : '';
+			$allowed = array( 'cover', 'contain', 'initial' );
+			return in_array( $value, $allowed, true ) ? $value : 'cover';
+		}
+
+		/**
+		 * Sanitize box-shadow offset preset (or legacy safe offset string).
+		 *
+		 * @param mixed $value Value.
+		 * @return string
+		 */
+		public function sanitize_box_shadow_preset( $value ) {
+			$value = is_string( $value ) ? trim( preg_replace( '/\s+/', ' ', $value ) ) : '';
+			if ( '' === $value ) {
+				return '';
+			}
+			$choices = $this->get_box_shadow_preset_choices();
+			if ( isset( $choices[ $value ] ) ) {
+				return $value;
+			}
+			// Legacy free-text values: only allow 2–4 length tokens (no color/url/semicolons).
+			if ( preg_match( '/^[0-9.\-]+(?:px|em|rem)?(?:\s+[0-9.\-]+(?:px|em|rem)?){1,3}$/', $value ) ) {
+				return $value;
+			}
+			return '';
+		}
+
+		/**
+		 * CSS padding/margin shorthand: 1–4 length tokens with allowed units only.
 		 *
 		 * @param mixed $value Value.
 		 * @return string
 		 */
 		public function sanitize_css_padding_shorthand( $value ) {
+			$value = is_string( $value ) ? trim( preg_replace( '/\s+/', ' ', $value ) ) : '';
+			if ( '' === $value ) {
+				return '';
+			}
+			if ( ! preg_match( '/^(?:0|[0-9]+(?:\.[0-9]+)?(?:px|em|rem|%))(?:\s+(?:0|[0-9]+(?:\.[0-9]+)?(?:px|em|rem|%))){0,3}$/', $value ) ) {
+				return '';
+			}
+			return $value;
+		}
+
+		/**
+		 * CSS border shorthand: width + style + color (hex or named).
+		 *
+		 * @param mixed $value Value.
+		 * @return string
+		 */
+		public function sanitize_css_border_shorthand( $value ) {
+			$value = is_string( $value ) ? trim( preg_replace( '/\s+/', ' ', $value ) ) : '';
+			if ( '' === $value ) {
+				return '';
+			}
+			if ( 'none' === strtolower( $value ) ) {
+				return 'none';
+			}
+			if ( ! preg_match(
+				'/^(?:0|[0-9]+(?:\.[0-9]+)?(?:px|em|rem))\s+(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)\s+(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)$/',
+				$value
+			) ) {
+				return '';
+			}
+			return $value;
+		}
+
+		/**
+		 * Single CSS dimension (e.g. 100%, 320px).
+		 *
+		 * @param mixed $value Value.
+		 * @return string
+		 */
+		public function sanitize_css_dimension( $value ) {
 			$value = is_string( $value ) ? trim( $value ) : '';
 			if ( '' === $value ) {
 				return '';
 			}
-			if ( preg_match( '/[;<>{}()\\\\]|url\s*:/i', $value ) ) {
+			if ( ! preg_match( '/^(?:0|[0-9]+(?:\.[0-9]+)?(?:px|em|rem|%))$/', $value ) ) {
 				return '';
 			}
-			return sanitize_text_field( $value );
+			return $value;
 		}
 
 		/**
@@ -1389,10 +1492,11 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 							: __( 'Get AIO Login Pro', 'change-wp-admin-login' ) ),
 					'popupUrl'         => $appsumo_popup
 						? 'https://appsumo.com/products/aiologin/?p=1#pricePlans'
-						: 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=pro_pop_up&utm_campaign=plugin',
-					'pricingUrl'        => 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=pro_pop_up&utm_campaign=plugin',
+						: 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=customizer_pro-popup',
+					'pricingUrl'        => 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=customizer_pro-popup',
 					'assetsUrl'         => AIO_LOGIN__DIR_URL . 'assets/',
-					'loginPhpUrl'       => site_url( 'wp-login.php' ),
+					// home_url avoids Change WP Login site_url rewrite (AIOL-806).
+					'loginPhpUrl'       => home_url( '/wp-login.php' ),
 					'homeUrl'           => home_url( '/' ),
 					// Only AIO Login → Customize launch (or explicit preview flag) starts on wp-login.php.
 					'forceLoginPreview' => $force_login_preview,

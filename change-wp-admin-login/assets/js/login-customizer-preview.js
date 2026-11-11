@@ -83,8 +83,18 @@
 			if (existing) existing.parentNode.removeChild(existing);
 			return;
 		}
-		var family = String(fontFamily).trim().replace(/\s+/g, '+');
-		var href = 'https://fonts.googleapis.com/css2?family=' + family + ':wght@300;400;500;600;700&display=swap';
+		var name = String(fontFamily).trim();
+		var href = '';
+		var cfg = window.aioLoginPreviewConfig || {};
+		var freeBase = cfg.freeAssetsUrl || '';
+		if (name === 'Roboto' && freeBase) {
+			href = freeBase + 'css/login-fonts-roboto.css';
+		} else if (name === 'Open Sans' && freeBase) {
+			href = freeBase + 'css/login-fonts-open-sans.css';
+		} else {
+			// Pro catalog may still use Google Fonts CDN.
+			href = 'https://fonts.googleapis.com/css2?family=' + name.replace(/\s+/g, '+') + ':wght@300;400;500;600;700&display=swap';
+		}
 		if (!existing) {
 			existing = document.createElement('link');
 			existing.id = id;

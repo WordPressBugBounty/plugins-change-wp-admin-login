@@ -50,7 +50,6 @@ export default {
 							<col class="aio-login-lr-col aio-login-lr-col--url" />
 							<col class="aio-login-lr-col aio-login-lr-col--narrow" />
 							<col class="aio-login-lr-col aio-login-lr-col--value" />
-							<col class="aio-login-lr-col aio-login-lr-col--order" />
 							<col class="aio-login-lr-col aio-login-lr-col--actions" />
 						</colgroup>
 						<thead>
@@ -59,9 +58,6 @@ export default {
 								<th>{{ $t('Logout URL') }}</th>
 								<th>{{ $t('Condition') }}</th>
 								<th>{{ $t('Condition Value') }}</th>
-								<th class="col-order">
-									<span class="aio-login-lr-order-th">{{ $t('Order') }}</span>
-								</th>
 								<th class="col-actions">{{ $t('Actions') }}</th>
 							</tr>
 						</thead>
@@ -83,9 +79,6 @@ export default {
 										<span class="aio-login-lr-cond-plain">&mdash;</span>
 									</template>
 									<span v-else class="aio-login-lr-pill aio-login-lr-pill--value">{{ conditionValueLabel(rule) }}</span>
-								</td>
-								<td class="cell-order">
-									{{ rule.order ?? '-' }}
 								</td>
 								<td class="cell-actions">
 									<button
@@ -466,20 +459,6 @@ export default {
 						<p v-if="ruleFormErrors.logout_custom" class="aio-login-lr-field-error">{{ ruleFormErrors.logout_custom }}</p>
 					</div>
 
-					<label class="aio-login-lr-order-label">
-						<span>{{ $t('Order') }}</span>
-					</label>
-					<div class="aio-login-lr-order-control">
-						<input
-							type="number"
-							class="small-text aio-login-lr-order-input"
-							v-model.number="draft.order"
-							min="0"
-							step="1"
-							@blur="clampDraftOrder"
-						/>
-						<p class="aio-login-lr-help">{{ $t('Set the rule priority order. Lower numbers have higher priority (1, 2, 3, etc.), while 0 disables priority-based ordering.') }}</p>
-					</div>
 				</div>
 				</div>
 				<div class="aio-login-lr-modal-footer">
@@ -550,7 +529,6 @@ export default {
 			login_custom: '',
 			logout_target: '',
 			logout_custom: '',
-			order: 0,
 		},
 		user_picker_open: false,
 		user_picker_search: '',
@@ -585,7 +563,7 @@ export default {
 			);
 		},
 		tableColspan() {
-			return 6;
+			return 5;
 		},
 		totalFiltered() {
 			return this.filteredRules.length;
@@ -716,6 +694,7 @@ export default {
 					this.advanced_conditions = !!meta.advanced_conditions;
 					const metaRest = { ...meta };
 					delete metaRest.advanced_conditions;
+					delete metaRest.rule_order_allowed;
 					this.meta = Object.assign({}, this.meta, metaRest);
 				})
 				.catch(() => { })
@@ -743,16 +722,6 @@ export default {
 			}
 			this.selectConditionType(type);
 		},
-		normalizeOrderForSubmit(value) {
-			const n = parseInt(value, 10);
-			if (!Number.isFinite(n) || n < 0) {
-				return 0;
-			}
-			return n;
-		},
-		clampDraftOrder() {
-			this.draft.order = this.normalizeOrderForSubmit(this.draft.order);
-		},
 		ruleRowSearchBlob(rule) {
 			const parts = [
 				this.renderTarget(rule.login_target_type, rule.login_target_value),
@@ -761,7 +730,6 @@ export default {
 				rule.condition_type === 'all_users'
 					? 'all users'
 					: this.conditionValueLabel(rule),
-				String(rule.order ?? ''),
 			];
 			return parts.join(' ').toLowerCase();
 		},
@@ -1099,7 +1067,6 @@ export default {
 					login_custom: '',
 					logout_target: '',
 					logout_custom: '',
-					order: 0,
 				};
 				this.is_edit_mode = false;
 				this.clearRuleFormErrors();
@@ -1145,7 +1112,6 @@ export default {
 					login_custom: loginIsPage ? '' : (rule.login_target_value || ''),
 					logout_target: draftLogoutTarget,
 					logout_custom: draftLogoutCustom,
-					order: this.normalizeOrderForSubmit(rule.order),
 				};
 				this.is_edit_mode = true;
 				this.placeholders_open = true;
@@ -1176,7 +1142,7 @@ export default {
 					? String(this.draft.login_target).replace(/^page:/, '')
 					: this.draft.login_custom,
 				...this.buildLogoutRulePayload(),
-				order: this.normalizeOrderForSubmit(this.draft.order),
+				order: 0,
 			};
 			axios
 				.post('aio-login/login-redirection/save-rule', payload)
@@ -1242,6 +1208,7 @@ export default {
 				this.advanced_conditions = !!meta.advanced_conditions;
 				const metaRest = { ...meta };
 				delete metaRest.advanced_conditions;
+				delete metaRest.rule_order_allowed;
 				this.settings = response.data.settings || this.settings;
 				this.savedRedirectionEnabled = !!this.settings.enabled;
 				this.rules = response.data.rules || [];

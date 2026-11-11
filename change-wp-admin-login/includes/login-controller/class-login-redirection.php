@@ -63,14 +63,14 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 		}
 
 		/**
-		 * Whether rule priority order (1, 2, …) is allowed.
+		 * Whether rule priority Order UI/persistence is available (Pro add-on).
 		 *
-		 * Enabled on Free by default. Filter remains for Pro/tests to override.
+		 * Free ships no Order algorithm — only this entitlement flag for UI/meta (Guideline 5).
 		 *
 		 * @return bool
 		 */
 		public static function rule_order_allowed() {
-			return (bool) apply_filters( 'aio_login_login_redirection_rule_order_allowed', true );
+			return (bool) apply_filters( 'aio_login_login_redirection_rule_order_allowed', false );
 		}
 
 		/**
@@ -258,123 +258,21 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 		}
 
 		/**
-		 * @param array<string, mixed> $rule Rule row.
-		 * @return int
-		 */
-		private function rule_sort_priority( $rule ) {
-			if ( ! is_array( $rule ) ) {
-				return 999999;
-			}
-			if ( ! isset( $rule['order'] ) || '' === trim( (string) $rule['order'] ) ) {
-				return 999999;
-			}
-			$n = (int) $rule['order'];
-			if ( $n < 1 ) {
-				return 999999;
-			}
-			return $n;
-		}
-
-		/**
-		 * @param array<string, mixed> $rule Rule row.
-		 */
-		private function rule_has_numbered_order( $rule ) {
-			if ( ! is_array( $rule ) || ! isset( $rule['order'] ) ) {
-				return false;
-			}
-			if ( '' === trim( (string) $rule['order'] ) ) {
-				return false;
-			}
-			return (int) $rule['order'] >= 1;
-		}
-
-		/**
-		 * @param array<int, array<string, mixed>> $rules All rules.
-		 */
-		private function site_has_numbered_order_rules( $rules ) {
-			foreach ( $rules as $rule ) {
-				if ( $this->rule_has_numbered_order( $rule ) ) {
-					return true;
-				}
-			}
-			return false;
-		}
-
-		/**
-		 * Sort by Order, then condition specificity, then created_at.
-		 *
-		 * @param array<int, array<string, mixed>> $rules Matching rules.
-		 * @return array<int, array<string, mixed>>
-		 */
-		private function sort_matching_rules_by_order( $rules ) {
-			$type_rank = static function( $type ) {
-				if ( 'user' === $type ) {
-					return 0;
-				}
-				if ( 'user_role' === $type ) {
-					return 1;
-				}
-				if ( 'all_users' === $type ) {
-					return 2;
-				}
-				return 9;
-			};
-
-			usort(
-				$rules,
-				function( $a, $b ) use ( $type_rank ) {
-					$a_order = $this->rule_sort_priority( $a );
-					$b_order = $this->rule_sort_priority( $b );
-					if ( $a_order !== $b_order ) {
-						return $a_order <=> $b_order;
-					}
-					$ta = isset( $a['condition_type'] ) ? $type_rank( (string) $a['condition_type'] ) : 9;
-					$tb = isset( $b['condition_type'] ) ? $type_rank( (string) $b['condition_type'] ) : 9;
-					if ( $ta !== $tb ) {
-						return $ta <=> $tb;
-					}
-					$a_created = isset( $a['created_at'] ) ? (int) $a['created_at'] : 0;
-					$b_created = isset( $b['created_at'] ) ? (int) $b['created_at'] : 0;
-					return $a_created <=> $b_created;
-				}
-			);
-
-			return $rules;
-		}
-
-		/**
-		 * Build Order-aware matching pool (numbered vs unnumbered).
+		 * Free matching pool: specificity + created_at only (no Order priority — Guideline 5).
+		 * Pro may replace via aio_login_login_redirection_resolve_matching_pool.
 		 *
 		 * @param array<int, array<string, mixed>> $matching Rules that match the current user.
 		 * @param array<int, array<string, mixed>> $all_rules All saved rules.
 		 * @return array<int, array<string, mixed>>
 		 */
-		private function resolve_matching_rules_for_order_pool( $matching, $all_rules ) {
-			if ( ! self::rule_order_allowed() || ! is_array( $matching ) || ! is_array( $all_rules ) ) {
-				$sorted = $this->sort_matching_rules( is_array( $matching ) ? $matching : array() );
-			} else {
-				$use_numbered_pool = $this->site_has_numbered_order_rules( $all_rules );
-				$pool              = array();
-
-				foreach ( $matching as $rule ) {
-					$is_numbered = $this->rule_has_numbered_order( $rule );
-					if ( $use_numbered_pool && ! $is_numbered ) {
-						continue;
-					}
-					if ( ! $use_numbered_pool && $is_numbered ) {
-						continue;
-					}
-					$pool[] = $rule;
-				}
-
-				$sorted = $this->sort_matching_rules_by_order( $pool );
-			}
+		private function resolve_matching_rules_pool( $matching, $all_rules ) {
+			$sorted = $this->sort_matching_rules( is_array( $matching ) ? $matching : array() );
 
 			/**
-			 * Optionally replace the matching pool (Pro historically used this).
+			 * Replace the matching pool (Pro supplies Order-aware sorting/pool selection).
 			 *
-			 * @param array $sorted   Sorted matching rules.
-			 * @param array $matching Unsorted matching rules.
+			 * @param array $sorted    Sorted matching rules (Free baseline).
+			 * @param array $matching  Unsorted matching rules.
 			 * @param array $all_rules All saved rules.
 			 */
 			return apply_filters( 'aio_login_login_redirection_resolve_matching_pool', $sorted, $matching, $all_rules );
@@ -666,7 +564,7 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 				return array();
 			}
 
-			return $this->resolve_matching_rules_for_order_pool( $matching, $rules );
+			return $this->resolve_matching_rules_pool( $matching, $rules );
 		}
 
 		/**
@@ -1099,9 +997,18 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 					$logout_target_type,
 					isset( $params['logout_target_value'] ) ? $params['logout_target_value'] : ''
 				),
-				'order'               => self::rule_order_allowed()
-					? max( 0, absint( isset( $params['order'] ) ? $params['order'] : 0 ) )
-					: 0,
+				'order'               => max(
+					0,
+					absint(
+						/**
+						 * Persist rule Order (Pro). Free always stores 0 — no Order save path (Guideline 5).
+						 *
+						 * @param int                  $order  Default 0.
+						 * @param array<string, mixed> $params Request params.
+						 */
+						apply_filters( 'aio_login_login_redirection_sanitize_rule_order', 0, $params )
+					)
+				),
 				'created_at'          => time(),
 			);
 

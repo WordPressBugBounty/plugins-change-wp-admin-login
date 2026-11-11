@@ -44,7 +44,8 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Settings' ) ) {
 		 * @return string
 		 */
 		public static function default_email_body() {
-			return "Hello {{display_name}},\n\nYour One-Time Password (OTP) for secure login is:\n\n{{otp_code}}\n\nThis verification code will expire in {{expiration_time}} minutes.\n\nIf you did not request this code, please ignore this email. No changes will be made to your account.\n\nDevice Information:\n{{device_info}}\n\nFor security reasons, do not share this OTP with anyone.\n\nRegards,\n{{site_name}}\n{{site_url}}";
+			/* translators: Placeholders {{display_name}}, {{otp_code}}, {{expiration_time}}, {{device_info}}, {{site_name}}, and {{site_url}} must be kept unchanged. */
+			return __( "Hello {{display_name}},\n\nYour One-Time Password (OTP) for secure login is:\n\n{{otp_code}}\n\nThis verification code will expire in {{expiration_time}} minutes.\n\nIf you did not request this code, please ignore this email. No changes will be made to your account.\n\nDevice Information:\n{{device_info}}\n\nFor security reasons, do not share this OTP with anyone.\n\nRegards,\n{{site_name}}\n{{site_url}}", 'change-wp-admin-login' );
 		}
 
 		/**

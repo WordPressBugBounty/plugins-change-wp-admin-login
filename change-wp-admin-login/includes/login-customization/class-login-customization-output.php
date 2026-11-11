@@ -81,35 +81,10 @@ if ( ! class_exists( 'AIO_Login\\Login_Customization\\Login_Customization_Output
 			$this->background_image = Login_Customization::file_exists( $this->background_image );
 
 			add_action( 'login_enqueue_scripts', array( $this, 'login_output' ), 15 );
-			add_action( 'login_enqueue_scripts', array( $this, 'enqueue_wordpress_additional_css' ), 999 );
 			add_action( 'login_enqueue_scripts', array( $this, 'enqueue_login_language_switcher_layout' ), 1000 );
 			add_action( 'login_footer', array( $this, 'print_login_language_switcher_move_script' ), 999 );
 			add_filter( 'login_headerurl', array( $this, 'login_header_url' ) );
 			add_filter( 'login_headertext', array( $this, 'login_header_text' ) );
-		}
-
-		/**
-		 * Apply WordPress Additional CSS on the login screen (no plugin-owned CSS storage).
-		 *
-		 * @return void
-		 */
-		public function enqueue_wordpress_additional_css() {
-			if ( ! function_exists( 'wp_get_custom_css' ) ) {
-				return;
-			}
-			$css = wp_get_custom_css();
-			if ( ! is_string( $css ) || '' === trim( $css ) ) {
-				return;
-			}
-
-			$handle = 'login';
-			if ( wp_style_is( 'aio-login-pro-template', 'enqueued' ) ) {
-				$handle = 'aio-login-pro-template';
-			} elseif ( wp_style_is( 'aio-login-free-template', 'enqueued' ) ) {
-				$handle = 'aio-login-free-template';
-			}
-
-			wp_add_inline_style( $handle, trim( $css ) );
 		}
 
 		/**

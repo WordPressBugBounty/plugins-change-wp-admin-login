@@ -5,6 +5,12 @@
 - **Figtree** — see `OFL-Figtree.txt`  
   Upstream: https://github.com/google/fonts/tree/main/ofl/figtree  
   Copyright notice in that file matches the Google Fonts OFL distribution.
+- **Roboto** — see `OFL-Roboto.txt`  
+  Upstream: https://github.com/google/fonts/tree/main/ofl/roboto  
+  Bundled as `roboto.woff2` (variable, latin) for Free login Customizer fonts.
+- **Open Sans** — see `OFL-OpenSans.txt`  
+  Upstream: https://github.com/google/fonts/tree/main/ofl/opensans  
+  Bundled as `open-sans.woff2` (variable, latin) for Free login Customizer fonts.
 - **Protest Riot** — see `OFL-ProtestRiot.txt`  
   Upstream: https://github.com/google/fonts/tree/main/ofl/protestriot  
   Copyright line matches the embedded TTF name table (nameID 0):  

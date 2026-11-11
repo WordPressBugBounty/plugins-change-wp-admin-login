@@ -21,61 +21,64 @@
 <script>
 import { t } from '../i18n.js';
 
+const u = ( path, content ) =>
+	`https://aiologin.com/docs/${ path }?utm_source=plugin&utm_medium=in-plugin&utm_campaign=docs&utm_content=${ content }`;
+
 export default {
 	name: 'aio-login-dashboard-docs',
 	data: () => ( {
-		docsBaseUrl: 'https://aiologin.com/docs/',
+		docsBaseUrl: 'https://aiologin.com/docs/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=docs&utm_content=documentation_view-all',
 		docSections: [
 			{
 				title: t( 'Getting Started' ),
-				moreUrl: 'https://aiologin.com/docs/getting-started/',
+				moreUrl: u( 'getting-started/', 'documentation_getting-started-more' ),
 				items: [
-					{ label: t( 'Installation and Activation Guide' ), url: 'https://aiologin.com/docs/getting-started/installation-and-activation-guide/' },
-					{ label: t( 'AIO Login Pro Installation and Activation Guide' ), url: 'https://aiologin.com/docs/getting-started/aio-login-pro-installation-and-activation-guide/' },
-					{ label: t( 'AIO Login Dashboard' ), url: 'https://aiologin.com/docs/getting-started/aio-login-dashboard/' },
+					{ label: t( 'Installation and Activation Guide' ), url: u( 'getting-started/installation-and-activation-guide/', 'documentation_installation-guide' ) },
+					{ label: t( 'AIO Login Pro Installation and Activation Guide' ), url: u( 'getting-started/aio-login-pro-installation-and-activation-guide/', 'documentation_pro-installation-guide' ) },
+					{ label: t( 'AIO Login Dashboard' ), url: u( 'getting-started/aio-login-dashboard/', 'documentation_dashboard-guide' ) },
 				],
 			},
 			{
 				title: t( 'WordPress Login Protection' ),
-				moreUrl: 'https://aiologin.com/docs/wordpress-login-protection/',
+				moreUrl: u( 'wordpress-login-protection/', 'documentation_login-protection-more' ),
 				items: [
-					{ label: t( 'Change your WP-Admin Login URL' ), url: 'https://aiologin.com/docs/wordpress-login-protection/change-your-wp-admin-login-url/' },
-					{ label: t( 'Enabling Limit Login Attempts' ), url: 'https://aiologin.com/docs/wordpress-login-protection/enabling-limit-login-attempts/' },
-					{ label: t( 'Blocking WordPress IP Addresses' ), url: 'https://aiologin.com/docs/wordpress-login-protection/blocking-wordpress-ip-addresses/' },
+					{ label: t( 'Change your WP-Admin Login URL' ), url: u( 'wordpress-login-protection/change-your-wp-admin-login-url/', 'documentation_change-login-url' ) },
+					{ label: t( 'Enabling Limit Login Attempts' ), url: u( 'wordpress-login-protection/enabling-limit-login-attempts/', 'documentation_limit-login-attempts' ) },
+					{ label: t( 'Blocking WordPress IP Addresses' ), url: u( 'wordpress-login-protection/blocking-wordpress-ip-addresses/', 'documentation_block-ip-addresses' ) },
 				],
 			},
 			{
 				title: t( 'WordPress Login Security' ),
-				moreUrl: 'https://aiologin.com/docs/wordpress-login-security/',
+				moreUrl: u( 'wordpress-login-security/', 'documentation_login-security-more' ),
 				items: [
-					{ label: t( 'Setting Up Google reCAPTCHA' ), url: 'https://aiologin.com/docs/wordpress-login-security/setting-up-google-recaptcha/' },
-					{ label: t( 'Two Factor Authentication' ), url: 'https://aiologin.com/docs/wordpress-login-security/two-factor-authentication/' },
-					{ label: t( 'Temporary Access' ), url: 'https://aiologin.com/docs/wordpress-login-security/temporary-access/' },
+					{ label: t( 'Setting Up Google reCAPTCHA' ), url: u( 'wordpress-login-security/setting-up-google-recaptcha/', 'documentation_google-recaptcha' ) },
+					{ label: t( 'Two Factor Authentication' ), url: u( 'wordpress-login-security/two-factor-authentication/', 'documentation_two-factor-authentication' ) },
+					{ label: t( 'Temporary Access' ), url: u( 'wordpress-login-security/temporary-access/', 'documentation_temporary-access' ) },
 				],
 			},
 			{
 				title: t( 'Activity Logs' ),
-				moreUrl: 'https://aiologin.com/docs/wordpress-login-page-activity-log/',
+				moreUrl: u( 'wordpress-login-page-activity-log/', 'documentation_activity-logs-more' ),
 				items: [
-					{ label: t( 'Lockout Users Activity Logs' ), url: 'https://aiologin.com/docs/wordpress-login-page-activity-log/activity-logs-for-lockout-users/' },
-					{ label: t( 'Failed Login Attempts Logs' ), url: 'https://aiologin.com/docs/wordpress-login-page-activity-log/activity-logs-for-failed-login-attempts/' },
-					{ label: t( 'User Enumeration Logs' ), url: 'https://aiologin.com/docs/wordpress-login-page-activity-log/logs-for-users-enumeration/' },
+					{ label: t( 'Lockout Users Activity Logs' ), url: u( 'wordpress-login-page-activity-log/activity-logs-for-lockout-users/', 'documentation_lockout-logs' ) },
+					{ label: t( 'Failed Login Attempts Logs' ), url: u( 'wordpress-login-page-activity-log/activity-logs-for-failed-login-attempts/', 'documentation_failed-login-logs' ) },
+					{ label: t( 'User Enumeration Logs' ), url: u( 'wordpress-login-page-activity-log/logs-for-users-enumeration/', 'documentation_user-enumeration-logs' ) },
 				],
 			},
 			{
 				title: t( 'Social Login Apps' ),
-				moreUrl: 'https://aiologin.com/docs/social-login-apps/',
+				moreUrl: u( 'social-login-apps/', 'documentation_social-login-more' ),
 				items: [
-					{ label: t( 'Google Social Login App' ), url: 'https://aiologin.com/docs/social-login-apps/google-social-login-app/' },
-					{ label: t( 'Microsoft Social Login App' ), url: 'https://aiologin.com/docs/social-login-apps/microsoft-social-login-app/' },
-					{ label: t( 'Facebook Social Login App' ), url: 'https://aiologin.com/docs/social-login-apps/facebook-social-login-app/' },
+					{ label: t( 'Google Social Login App' ), url: u( 'social-login-apps/google-social-login-app/', 'documentation_google-social-login' ) },
+					{ label: t( 'Microsoft Social Login App' ), url: u( 'social-login-apps/microsoft-social-login-app/', 'documentation_microsoft-social-login' ) },
+					{ label: t( 'Facebook Social Login App' ), url: u( 'social-login-apps/facebook-social-login-app/', 'documentation_facebook-social-login' ) },
 				],
 			},
 			{
 				title: t( 'Integrations' ),
-				moreUrl: 'https://aiologin.com/docs/integrations/',
+				moreUrl: u( 'integrations/', 'documentation_integrations-more' ),
 				items: [
-					{ label: t( 'WooCommerce Integration' ), url: 'https://aiologin.com/docs/integrations/aiologin-woocommerce-integrations/' },
+					{ label: t( 'WooCommerce Integration' ), url: u( 'integrations/aiologin-woocommerce-integrations/', 'documentation_woocommerce-integration' ) },
 				],
 			},
 		],
@@ -99,27 +102,27 @@ export default {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	gap: 12px;
 	margin-bottom: 14px;
-	padding: 0 4px;
 }
 
 .aio-login-dashboard-docs__head h2 {
 	margin: 0;
-	font-size: 19px;
-	font-weight: 600;
-	letter-spacing: 0.1px;
-	color: #27364b;
+	font-size: 18px;
+	line-height: 1.3;
+	color: #1d2327;
 }
 
-.aio-login-dashboard-docs__head a {
-	color: #445b7c;
+.aio-login-dashboard-docs__head a,
+.aio-login-dashboard-docs__more,
+.aio-login-dashboard-docs__card a {
+	color: #3858e9;
 	text-decoration: none;
-	font-weight: 600;
-	font-size: 12px;
 }
 
-.aio-login-dashboard-docs__head a:hover {
-	color: #27364b;
+.aio-login-dashboard-docs__head a:hover,
+.aio-login-dashboard-docs__more:hover,
+.aio-login-dashboard-docs__card a:hover {
 	text-decoration: underline;
 }
 
@@ -130,66 +133,41 @@ export default {
 }
 
 .aio-login-dashboard-docs__card {
-	background: #ffffff;
-	border: 1px solid #e1e7f0;
-	border-radius: 8px;
-	padding: 13px 14px;
-	min-height: 140px;
+	background: #fff;
+	border: 1px solid #e6ecf5;
+	border-radius: 10px;
+	padding: 14px;
 	box-sizing: border-box;
-	transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
-}
-
-.aio-login-dashboard-docs__card:hover {
-	border-color: #cfd9ea;
-	box-shadow: 0 4px 14px rgba(39, 54, 75, 0.07);
-	transform: translateY(-1px);
 }
 
 .aio-login-dashboard-docs__card h3 {
-	margin: 0 0 9px;
-	color: #2f425f;
+	margin: 0 0 10px;
 	font-size: 15px;
-	font-weight: 600;
+	line-height: 1.3;
+	color: #1d2327;
 }
 
 .aio-login-dashboard-docs__card ul {
-	margin: 0;
-	padding: 0;
-	list-style: none;
+	margin: 0 0 12px;
+	padding-left: 18px;
 }
 
-.aio-login-dashboard-docs__card li + li {
-	margin-top: 7px;
-}
-
-.aio-login-dashboard-docs__card a {
-	color: #4f617d;
-	font-size: 12px;
-	text-decoration: none;
-	line-height: 1.45;
-	word-break: break-word;
-}
-
-.aio-login-dashboard-docs__card a:hover {
-	color: #27364b;
-	text-decoration: underline;
+.aio-login-dashboard-docs__card li {
+	margin: 0 0 6px;
+	line-height: 1.4;
 }
 
 .aio-login-dashboard-docs__more {
-	display: inline-block;
-	margin-top: 11px;
-	color: #2d4568;
 	font-weight: 600;
-	font-size: 12px;
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1100px) {
 	.aio-login-dashboard-docs__grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
 
-@media (max-width: 782px) {
+@media (max-width: 720px) {
 	.aio-login-dashboard-docs__grid {
 		grid-template-columns: 1fr;
 	}

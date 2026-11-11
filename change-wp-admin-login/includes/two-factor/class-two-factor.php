@@ -401,9 +401,7 @@
 					array(
 						'methods'             => 'GET',
 						'callback'            => array( $this, 'get_settings' ),
-						'permission_callback' => function () {
-							return is_user_logged_in();
-						},
+						'permission_callback' => array( $this, 'can_access_own_2fa_rest' ),
 					)
 				);
 
@@ -413,9 +411,7 @@
 					array(
 						'methods'             => 'POST',
 						'callback'            => array( $this, 'send_profile_email_setup_otp' ),
-						'permission_callback' => function () {
-							return is_user_logged_in();
-						},
+						'permission_callback' => array( $this, 'can_access_own_2fa_rest' ),
 					)
 				);
 
@@ -425,9 +421,7 @@
 					array(
 						'methods'             => 'POST',
 						'callback'            => array( $this, 'verify_profile_email_setup_otp' ),
-						'permission_callback' => function () {
-							return is_user_logged_in();
-						},
+						'permission_callback' => array( $this, 'can_access_own_2fa_rest' ),
 					)
 				);
 
@@ -437,11 +431,20 @@
 					array(
 						'methods'             => 'POST',
 						'callback'            => array( $this, 'save_tfa_settings' ),
-						'permission_callback' => function () {
-							return is_user_logged_in();
-						},
+						'permission_callback' => array( $this, 'can_access_own_2fa_rest' ),
 					)
 				);
+			}
+
+			/**
+			 * REST permission: authenticated users managing their own 2FA (or admins via manage_options).
+			 *
+			 * Site-wide settings remain gated inside callbacks with current_user_can( 'manage_options' ).
+			 *
+			 * @return bool
+			 */
+			public function can_access_own_2fa_rest() {
+				return is_user_logged_in() && current_user_can( 'read' );
 			}
 
 			/**
@@ -503,7 +506,7 @@
 					'sender_email'             => get_option( 'admin_email', '' ),
 					'admin_notification_email' => get_option( 'admin_email', '' ),
 					'email_subject'            => __( 'Your One-Time Verification Code', 'change-wp-admin-login' ),
-					'email_template'           => "Hello {user_name},\n\nYour verification code is: {code}\n\nThis code will expire in {expiry} minutes.\n\nIf you did not request this code, please ignore this email.\n\nThanks,\n{site_name}\n{site_url}",
+					'email_template'           => Two_Factor_Auth::get_default_email_otp_template(),
 					'otp_expiry'               => 5,
 					'resend_cooldown'          => 30,
 					'max_otp_attempts'         => 5,
@@ -526,13 +529,22 @@
 				if ( empty( $limited_email_settings['recipient_email'] ) ) {
 					$limited_email_settings['recipient_email'] = $current_user->user_email;
 				}
+				// Non-admins default CC to the site admin email; persist so OTP send uses the same value.
+				if ( empty( $limited_email_settings['cc_email'] ) && ! $is_admin_user ) {
+					$admin_cc = sanitize_email( (string) get_option( 'admin_email', '' ) );
+					if ( ! empty( $admin_cc ) && is_email( $admin_cc ) ) {
+						$limited_email_settings['cc_email'] = $admin_cc;
+						update_user_meta( $current_user->ID, 'aio_login_pro__2fa_email_cc', $admin_cc );
+					}
+				}
 
 				$user_method = (string) get_user_meta( $current_user->ID, 'aio_login_pro__2fa_user_method', true );
 				$site_method = ( 'on' === get_option( 'aio_login_pro__2fa_email_otp_enable', 'off' ) ) ? 'email' : '';
 
 				$settings = array(
 					'master_2fa_enabled'            => self::is_2fa_module_master_enabled(),
-					'site_method'                   => $is_admin_user ? $site_method : ( ( 'email' === $user_method ) ? 'email' : '' ),
+					// Always the site-wide method so limited users see admin-selected Email OTP (not their own flag).
+					'site_method'                   => $site_method,
 					'available_methods'             => self::get_available_methods(),
 					'enabled'                       => false,
 					'authenticator_app'             => false,

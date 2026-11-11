@@ -420,14 +420,26 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 			if ( ! ( $user instanceof \WP_User ) ) {
 				return false;
 			}
-			if ( ! class_exists( '\AIO_Login\Two_Factor\Two_Factor_Auth' ) ) {
-				return false;
-			}
-			$tfa = \AIO_Login\Two_Factor\Two_Factor_Auth::get_instance();
+			$tfa = $this->get_two_factor_auth_instance();
 			if ( $tfa && method_exists( $tfa, 'user_has_pending_login_challenge' ) ) {
 				return (bool) $tfa->user_has_pending_login_challenge( $user );
 			}
 			return false;
+		}
+
+		/**
+		 * Prefer Pro 2FA auth when present so remember-token formats stay compatible.
+		 *
+		 * @return object|null
+		 */
+		private function get_two_factor_auth_instance() {
+			if ( class_exists( '\AIO_Login_Pro\Two_Factor\Two_Factor_Auth' ) ) {
+				return \AIO_Login_Pro\Two_Factor\Two_Factor_Auth::get_instance();
+			}
+			if ( class_exists( '\AIO_Login\Two_Factor\Two_Factor_Auth' ) ) {
+				return \AIO_Login\Two_Factor\Two_Factor_Auth::get_instance();
+			}
+			return null;
 		}
 
 		/**
@@ -440,10 +452,7 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 			if ( ! OTP_Settings::should_skip_two_factor( $channel ) ) {
 				return;
 			}
-			if ( ! class_exists( '\AIO_Login\Two_Factor\Two_Factor_Auth' ) ) {
-				return;
-			}
-			$tfa = \AIO_Login\Two_Factor\Two_Factor_Auth::get_instance();
+			$tfa = $this->get_two_factor_auth_instance();
 			if ( $tfa && method_exists( $tfa, 'login_user' ) ) {
 				$tfa->login_user( $user );
 			}
@@ -470,6 +479,9 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 			}
 
 			if ( $this->passwordless_login_requires_2fa( $user ) ) {
+				if ( class_exists( '\AIO_Login_Pro\Two_Factor\Two_Factor_Auth' ) ) {
+					return \AIO_Login_Pro\Two_Factor\Two_Factor_Auth::get_verification_url( $redirect_to );
+				}
 				if ( class_exists( '\AIO_Login\Two_Factor\Two_Factor_Auth' ) ) {
 					return \AIO_Login\Two_Factor\Two_Factor_Auth::get_verification_url( $redirect_to );
 				}

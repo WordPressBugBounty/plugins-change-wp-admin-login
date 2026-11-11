@@ -75,7 +75,7 @@ if ( ! function_exists( 'aio_login__fs' ) ) {
 				static function () {
 					return defined( 'AIO_LOGIN_GET_PRO_URL' )
 						? AIO_LOGIN_GET_PRO_URL
-						: 'https://aiologin.com/?utm_source=plugin&utm_medium=wp_plugin_get_pro&utm_campaign=upgrade_pro&utm_id=upgrade_pro';
+						: 'https://aiologin.com/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=admin-menu_upgrade-link';
 				}
 			);
 

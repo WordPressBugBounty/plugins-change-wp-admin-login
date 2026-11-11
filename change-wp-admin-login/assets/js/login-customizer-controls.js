@@ -203,46 +203,6 @@
 		if (section && section.focus) section.focus();
 	}
 
-	/**
-	 * Open WordPress core Additional CSS (no plugin-owned CSS editor).
-	 */
-	function openWordPressAdditionalCss() {
-		var core = wp.customize.section('custom_css');
-		if (core && typeof core.focus === 'function') {
-			core.focus();
-			return true;
-		}
-		return false;
-	}
-
-	function bindAdditionalCssMenuLink() {
-		var aioSection = wp.customize.section('aio_login_custom_css');
-		if (aioSection && aioSection.expanded) {
-			aioSection.expanded.bind(function (isExpanded) {
-				if (!isExpanded) {
-					return;
-				}
-				// Section click in our panel → jump straight to core Additional CSS.
-				window.setTimeout(function () {
-					if (openWordPressAdditionalCss() && typeof aioSection.collapse === 'function') {
-						aioSection.collapse({ duration: 0 });
-					}
-				}, 0);
-			});
-		}
-
-		document.addEventListener('click', function (event) {
-			var btn = event.target && event.target.closest
-				? event.target.closest('#aio-login-open-additional-css, .aio-login-open-additional-css')
-				: null;
-			if (!btn) {
-				return;
-			}
-			event.preventDefault();
-			openWordPressAdditionalCss();
-		});
-	}
-
 	function bindSetting(id) {
 		wp.customize(id, function (setting) {
 			sendToPreview(id, setting.get());
@@ -273,8 +233,8 @@
 				hasPro: true,
 				popupTitle: 'To access more features and options',
 				popupButtonLabel: 'Get AIO Login Pro',
-				popupUrl: 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=pro_pop_up&utm_campaign=plugin',
-				pricingUrl: 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=pro_pop_up&utm_campaign=plugin',
+				popupUrl: 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=customizer_pro-popup',
+				pricingUrl: 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=customizer_pro-popup',
 				freeTemplateSlugs: ['default', 'template-8'],
 				assetsUrl: '',
 				resetDefaults: {},
@@ -450,10 +410,19 @@
 		var link = document.createElement('link');
 		link.id = id;
 		link.rel = 'stylesheet';
-		link.href =
-			'https://fonts.googleapis.com/css2?family=' +
-			encodeURIComponent(family).replace(/%20/g, '+') +
-			':wght@400;600&display=swap';
+		var name = String(family).trim();
+		var cfg = window.aioLoginCustomizer || {};
+		var freeBase = cfg.assetsUrl || '';
+		if (name === 'Roboto' && freeBase) {
+			link.href = freeBase + 'css/login-fonts-roboto.css';
+		} else if (name === 'Open Sans' && freeBase) {
+			link.href = freeBase + 'css/login-fonts-open-sans.css';
+		} else {
+			link.href =
+				'https://fonts.googleapis.com/css2?family=' +
+				encodeURIComponent(name).replace(/%20/g, '+') +
+				':wght@400;600&display=swap';
+		}
 		document.head.appendChild(link);
 	}
 
@@ -598,9 +567,33 @@
 				var loginBaseUrl = cfg.loginPhpUrl || (window.location.origin + '/wp-login.php');
 				var launchForceLogin = !!cfg.forceLoginPreview;
 
+				/**
+				 * True when preview is already on the login screen (wp-login.php, custom slug, or preview flag).
+				 * Must not reset the URL — that strips customize_messenger_channel and blanks the sidebar (AIOL-806).
+				 */
+				var isLoginPreviewUrl = function (url) {
+					if (!url) {
+						return false;
+					}
+					if (url.indexOf('wp-login.php') !== -1) {
+						return true;
+					}
+					if (url.indexOf('aio_login_customizer_preview=') !== -1) {
+						return true;
+					}
+					try {
+						var base = String(loginBaseUrl || '').split('?')[0].replace(/\/$/, '');
+						var cur = String(url).split('?')[0].replace(/\/$/, '');
+						if (base && cur.indexOf(base) === 0) {
+							return true;
+						}
+					} catch (eLoginCheck) {}
+					return false;
+				};
+
 				var captureHomeIfNeeded = function () {
 					var curUrl = wp.customize.previewer.previewUrl.get();
-					if (curUrl && curUrl.indexOf('wp-login.php') === -1) {
+					if (curUrl && !isLoginPreviewUrl(curUrl)) {
 						homePreviewUrl = curUrl;
 					}
 				};
@@ -624,13 +617,64 @@
 						return;
 					}
 					var curUrl = wp.customize.previewer.previewUrl.get();
-					if (!curUrl || curUrl.indexOf('wp-login.php') === -1) {
-						if (curUrl && curUrl.indexOf('wp-login.php') === -1) {
-							homePreviewUrl = curUrl;
-						}
-						var targetUrl = loginBaseUrl + (loginBaseUrl.indexOf('?') === -1 ? '?' : '&') + 'aio_login_customizer_preview=1';
-						wp.customize.previewer.previewUrl.set(targetUrl);
+					// Already on login preview (incl. messenger/changeset args) — do not rewrite.
+					if (isLoginPreviewUrl(curUrl)) {
+						return;
 					}
+					if (curUrl) {
+						homePreviewUrl = curUrl;
+					}
+					var targetUrl = loginBaseUrl + (loginBaseUrl.indexOf('?') === -1 ? '?' : '&') + 'aio_login_customizer_preview=1';
+					wp.customize.previewer.previewUrl.set(targetUrl);
+				};
+
+				/**
+				 * Strip AIO Login launch query args from customize.php so the address bar
+				 * looks like native Appearance → Customize when leaving the AIO panel.
+				 */
+				var cleanAioLaunchParamsFromAdminUrl = function () {
+					try {
+						if (!window.history || typeof window.history.replaceState !== 'function') {
+							return;
+						}
+						var loc = window.location;
+						var params = new URLSearchParams(loc.search);
+						var changed = false;
+
+						['aio_login_customizer', 'aio_login_customizer_preview'].forEach(function (key) {
+							if (params.has(key)) {
+								params.delete(key);
+								changed = true;
+							}
+						});
+
+						['autofocus[panel]', 'autofocus[section]', 'autofocus[control]'].forEach(function (key) {
+							if (params.has(key) && String(params.get(key)).indexOf('aio_login') === 0) {
+								params.delete(key);
+								changed = true;
+							}
+						});
+
+						var ret = params.get('return');
+						if (ret && (ret.indexOf('page=aio-login') !== -1 || ret.indexOf('page%3Daio-login') !== -1)) {
+							params.delete('return');
+							changed = true;
+						}
+
+						var urlParam = params.get('url');
+						if (urlParam && isLoginPreviewUrl(decodeURIComponent(urlParam))) {
+							params.set('url', homePreviewUrl);
+							changed = true;
+						}
+
+						if (!changed) {
+							return;
+						}
+
+						var qs = params.toString();
+						var next = loc.pathname + (qs ? '?' + qs : '') + (loc.hash || '');
+						window.history.replaceState({}, document.title, next);
+					} catch (eClean) {}
 				};
 
 				var restoreHomePreview = function () {
@@ -639,9 +683,13 @@
 						document.cookie = 'aio_login_customizing=; path=/; max-age=0; SameSite=Lax';
 					} catch (eCookie) {}
 					var curUrl = wp.customize.previewer.previewUrl.get();
-					if (curUrl && curUrl.indexOf('wp-login.php') !== -1 && homePreviewUrl) {
+					if (isLoginPreviewUrl(curUrl) && homePreviewUrl) {
 						wp.customize.previewer.previewUrl.set(homePreviewUrl);
 					}
+					cleanAioLaunchParamsFromAdminUrl();
+					// WP may rewrite customize.php after previewUrl.set; strip AIO launch args again.
+					window.setTimeout(cleanAioLaunchParamsFromAdminUrl, 0);
+					window.setTimeout(cleanAioLaunchParamsFromAdminUrl, 150);
 				};
 
 				if (shouldShowLoginPreview()) {
@@ -661,9 +709,9 @@
 					});
 				});
 
-				// While AIO panel is open, keep preview on wp-login.php. Do not hijack when browsing other panels.
+				// While AIO panel is open, keep preview on login. Do not hijack when browsing other panels.
 				wp.customize.previewer.previewUrl.bind(function (newUrl) {
-					if (isAioPanelExpanded() && newUrl && newUrl.indexOf('wp-login.php') === -1) {
+					if (isAioPanelExpanded() && newUrl && !isLoginPreviewUrl(newUrl)) {
 						ensureLoginUrl();
 					}
 				});
@@ -698,8 +746,6 @@
 		}, 1000);
 
 		SETTING_IDS.forEach(bindSetting);
-		bindAdditionalCssMenuLink();
-
 		try {
 			wp.customize('aio_login__customization_templates', function (setting) {
 				aioLoginPrevTemplateForBgSync = String(setting.get() || '');

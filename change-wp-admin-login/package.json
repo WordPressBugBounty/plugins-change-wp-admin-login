@@ -1,6 +1,6 @@
 {
 	"name": "aio-login",
-	"version": "2.5.1",
+	"version": "2.5.2",
 	"description": "Build tooling for All In One Login (WordPress plugin). Not required at runtime.",
 	"private": true,
 	"scripts": {

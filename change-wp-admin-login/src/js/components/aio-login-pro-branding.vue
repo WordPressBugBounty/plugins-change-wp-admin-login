@@ -23,7 +23,7 @@ export default {
 	name: 'aio-login-pro-branding',
 	computed: {
 		getProPricingUrl() {
-			return 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=dashboard_pro_banner&utm_campaign=plugin';
+			return 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=dashboard_pro-banner';
 		},
 	},
 }

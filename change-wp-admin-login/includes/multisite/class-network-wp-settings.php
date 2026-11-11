@@ -224,7 +224,7 @@ if ( ! class_exists( 'AIO_Login\\Multisite\\Network_WP_Settings' ) ) {
 			echo wp_kses(
 				sprintf(
 					'<a href="%1$s" target="_blank" rel="noopener noreferrer"><strong>%2$s</strong></a>',
-					esc_url( 'https://aiologin.com/docs/getting-started/aio-login-wordpress-multisite' ),
+					esc_url( 'https://aiologin.com/docs/getting-started/aio-login-wordpress-multisite?utm_source=plugin&utm_medium=in-plugin&utm_campaign=docs&utm_content=network-settings_multisite-docs' ),
 					esc_html__( 'Learn more about Multisite Compatibility and Network Managed settings in the documentation.', 'change-wp-admin-login' )
 				),
 				array(

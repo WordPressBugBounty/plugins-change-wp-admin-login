@@ -113,7 +113,7 @@ if ( ! class_exists( 'AIO_Login\\Multisite\\Network_Admin' ) ) {
 				array(
 					'methods'             => 'GET',
 					'callback'            => array( $this, 'get_overview' ),
-					'permission_callback' => array( Helper::class, 'get_api_permission' ),
+					'permission_callback' => array( $this, 'can_manage_network' ),
 				)
 			);
 
@@ -123,7 +123,7 @@ if ( ! class_exists( 'AIO_Login\\Multisite\\Network_Admin' ) ) {
 				array(
 					'methods'             => 'GET',
 					'callback'            => array( $this, 'get_sites' ),
-					'permission_callback' => array( Helper::class, 'get_api_permission' ),
+					'permission_callback' => array( $this, 'can_manage_network' ),
 				)
 			);
 
@@ -133,7 +133,7 @@ if ( ! class_exists( 'AIO_Login\\Multisite\\Network_Admin' ) ) {
 				array(
 					'methods'             => 'GET',
 					'callback'            => array( $this, 'get_counts' ),
-					'permission_callback' => array( Helper::class, 'get_api_permission' ),
+					'permission_callback' => array( $this, 'can_manage_network' ),
 				)
 			);
 
@@ -143,7 +143,7 @@ if ( ! class_exists( 'AIO_Login\\Multisite\\Network_Admin' ) ) {
 				array(
 					'methods'             => 'GET',
 					'callback'            => array( $this, 'get_logs' ),
-					'permission_callback' => array( Helper::class, 'get_api_permission' ),
+					'permission_callback' => array( $this, 'can_manage_network' ),
 				)
 			);
 
@@ -153,7 +153,7 @@ if ( ! class_exists( 'AIO_Login\\Multisite\\Network_Admin' ) ) {
 				array(
 					'methods'             => 'POST',
 					'callback'            => array( $this, 'update_site_override' ),
-					'permission_callback' => array( Helper::class, 'get_api_permission' ),
+					'permission_callback' => array( $this, 'can_manage_network' ),
 				)
 			);
 
@@ -163,7 +163,7 @@ if ( ! class_exists( 'AIO_Login\\Multisite\\Network_Admin' ) ) {
 				array(
 					'methods'             => 'GET',
 					'callback'            => array( $this, 'get_feature_context' ),
-					'permission_callback' => array( Helper::class, 'get_api_permission' ),
+					'permission_callback' => array( $this, 'can_manage_network' ),
 				)
 			);
 		}

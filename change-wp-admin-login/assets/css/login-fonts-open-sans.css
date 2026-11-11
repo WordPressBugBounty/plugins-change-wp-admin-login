@@ -1,0 +1,7 @@
+@font-face {
+	font-family: 'Open Sans';
+	font-style: normal;
+	font-weight: 300 700;
+	font-display: swap;
+	src: url(../fonts/open-sans.woff2) format('woff2');
+}

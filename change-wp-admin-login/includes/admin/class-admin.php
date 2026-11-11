@@ -42,6 +42,7 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 			add_action('admin_enqueue_scripts', array($this, 'admin_enqueue_scripts'));
 			add_action('admin_menu', array($this, 'admin_menu'));
 			add_action('network_admin_menu', array($this, 'network_admin_menu'));
+			add_filter( 'submenu_file', array( $this, 'filter_aio_login_submenu_file' ) );
 			add_filter('login_redirect', array($this, 'fix_subscriber_login_redirect'), 99, 3);
 			add_filter('woocommerce_prevent_admin_access', array($this, 'allow_subscriber_admin_access'), 99);
 
@@ -65,7 +66,7 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 				$links = array();
 			}
 
-			$get_pro_html = '<a href="' . esc_url( $this->get_pro_pricing_url() ) . '" target="_blank" rel="noopener noreferrer" style="font-weight:700;">' . esc_html__( 'Get Pro', 'change-wp-admin-login' ) . '</a>';
+			$get_pro_html = '<a href="' . esc_url( $this->get_pro_pricing_url( 'plugins-page_get-pro-link' ) ) . '" target="_blank" rel="noopener noreferrer" style="font-weight:700;">' . esc_html__( 'Get Pro', 'change-wp-admin-login' ) . '</a>';
 
 			unset($links['upgrade'], $links['get-pro']);
 
@@ -101,17 +102,17 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 		}
 
 		/**
-		 * External pricing URL for plugins-list / dashboard / Get Pro page CTAs.
+		 * External pricing/upgrade URL with placement-specific utm_content.
 		 *
+		 * @param string $utm_content Placement slug from UTM standards sheet.
 		 * @return string
 		 */
-		private function get_pro_pricing_url()
-		{
-			if (defined('AIO_LOGIN_GET_PRO_URL') && '' !== AIO_LOGIN_GET_PRO_URL) {
-				return AIO_LOGIN_GET_PRO_URL;
+		private function get_pro_pricing_url( $utm_content = 'dashboard_get-pro-card' ) {
+			$utm_content = preg_replace( '/[^a-z0-9_\-]/', '', strtolower( (string) $utm_content ) );
+			if ( '' === $utm_content ) {
+				$utm_content = 'dashboard_get-pro-card';
 			}
-
-			return 'https://aiologin.com/?utm_source=plugin&utm_medium=wp_plugin_get_pro&utm_campaign=upgrade_pro&utm_id=upgrade_pro';
+			return 'https://aiologin.com/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=' . rawurlencode( $utm_content );
 		}
 
 		/**
@@ -348,7 +349,7 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 					display: flex;
 					flex-direction: column;
 				}
-				/* Visual order only — Dashboard stays first in $submenu so parent click lands there. */
+				/* Visual only — Dashboard stays first in $submenu so parent click lands there. */
 				#adminmenu #toplevel_page_aio-login .wp-submenu li:has(> a[href*="customize.php"]) {
 					order: -1;
 				}
@@ -417,8 +418,31 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 			$grey_icon   = esc_js( AIO_LOGIN__DIR_URL . 'assets/images/icons/aio-login-menu-grey.svg' );
 			wp_add_inline_script(
 				'aio-login-admin-menu',
-				'document.addEventListener("DOMContentLoaded",function(){var li=document.getElementById("toplevel_page_aio-login");if(!li)return;var isCurrent=li.classList.contains("current")||li.classList.contains("wp-has-current-submenu");var img=li.querySelector(".wp-menu-image img");if(img){img.src=isCurrent?"' . $active_icon . '":"' . $grey_icon . '";}var parentLink=li.querySelector(":scope > a.menu-top, :scope > a");var submenu=li.querySelector(".wp-submenu");if(!submenu){return;}var dashHref="",custLi=null;submenu.querySelectorAll(":scope > li").forEach(function(item){var a=item.querySelector("a");if(!a){return;}var href=a.getAttribute("href")||"";if(href.indexOf("customize.php")!==-1){custLi=item;return;}try{var u=new URL(href,window.location.origin);if(u.searchParams.get("page")==="aio-login"&&!u.searchParams.get("tab")){dashHref=href;}}catch(e){if(/[?&]page=aio-login(?:&|$)/.test(href)&&href.indexOf("tab=")===-1){dashHref=href;}}});if(parentLink&&dashHref){parentLink.setAttribute("href",dashHref);}if(custLi&&submenu.firstElementChild!==custLi){submenu.insertBefore(custLi,submenu.firstElementChild);}});'
+				'document.addEventListener("DOMContentLoaded",function(){var li=document.getElementById("toplevel_page_aio-login");if(!li)return;var isCurrent=li.classList.contains("current")||li.classList.contains("wp-has-current-submenu");var img=li.querySelector(".wp-menu-image img");if(img){img.src=isCurrent?"' . $active_icon . '":"' . $grey_icon . '";}var parentLink=li.querySelector(":scope > a.menu-top, :scope > a");var submenu=li.querySelector(".wp-submenu");if(!submenu){return;}var dashHref="";submenu.querySelectorAll(":scope > li").forEach(function(item){var a=item.querySelector("a");if(!a){return;}var href=a.getAttribute("href")||"";if(href.indexOf("customize.php")!==-1){return;}try{var u=new URL(href,window.location.origin);if(u.searchParams.get("page")==="aio-login"&&!u.searchParams.get("tab")){dashHref=href;}}catch(e){if(/[?&]page=aio-login(?:&|$)/.test(href)&&href.indexOf("tab=")===-1){dashHref=href;}}});if(parentLink&&dashHref){parentLink.setAttribute("href",dashHref);}});'
 			);
+		}
+
+		/**
+		 * Highlight the WP admin submenu item that matches the active aio-login tab (AIOL-798).
+		 *
+		 * @param string $submenu_file Current submenu file.
+		 * @return string
+		 */
+		public function filter_aio_login_submenu_file( $submenu_file ) {
+			if ( empty( $_GET['page'] ) || 'aio-login' !== $_GET['page'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				return $submenu_file;
+			}
+
+			$tab = isset( $_GET['tab'] ) ? sanitize_title( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			if ( '' === $tab || 'dashboard' === $tab ) {
+				return 'aio-login';
+			}
+
+			if ( is_network_admin() ) {
+				return network_admin_url( 'admin.php?page=aio-login&tab=' . $tab );
+			}
+
+			return 'admin.php?page=aio-login&tab=' . $tab;
 		}
 
 		/**
@@ -524,9 +548,6 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 				array($this, 'admin_page')
 			);
 
-			// Register early; fix_customize_submenu_link() moves it above Dashboard visually (Figma).
-			$this->register_login_customize_submenu( $cap );
-
 			$tabs = $this->settings_tabs;
 
 			foreach ($tabs as $tab) {
@@ -546,6 +567,9 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 					$submenu_slug
 				);
 			}
+
+			// After app tabs in $submenu (Dashboard stays first for parent href); CSS shows Customize on top.
+			$this->register_login_customize_submenu( $cap );
 		}
 
 		/**
@@ -570,7 +594,7 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 		 *
 		 * Do NOT move Customize to index 0 in $submenu — WordPress uses the first submenu URL as the
 		 * top-level menu href. Dashboard must stay first so "AIO Login" opens the Dashboard.
-		 * Visual order (Customize above Dashboard) is handled in CSS/JS (Figma / AIOL-774 Issue 1).
+		 * Customize stays after app tabs in $submenu; CSS order puts it visually first (AIOL-798).
 		 */
 		public function fix_customize_submenu_link() {
 			if ( ! current_user_can( 'manage_options' ) ) {
@@ -594,11 +618,13 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 		 * @return string
 		 */
 		private function get_login_customizer_target_url() {
+			// Use home_url (not site_url) so Change WP Login does not rewrite the preview
+			// to the custom slug — Customizer messenger + controls need real wp-login.php (AIOL-806).
 			$preview_url = add_query_arg(
 				array(
 					'aio_login_customizer_preview' => '1',
 				),
-				site_url( 'wp-login.php' )
+				home_url( '/wp-login.php' )
 			);
 
 			$return_after_close = admin_url( 'admin.php?page=aio-login' );
@@ -1156,7 +1182,7 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 		}
 
 		public function check_2fa_permission() {
-			return is_user_logged_in();
+			return is_user_logged_in() && current_user_can( 'read' );
 		}
 
 		public function get_2fa_status() {
