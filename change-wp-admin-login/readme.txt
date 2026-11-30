@@ -4,7 +4,7 @@ Tags: login url, login security, custom login, 2fa, recaptcha
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.5.2
+Stable tag: 2.5.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -395,6 +395,14 @@ Visit the [All In One Login website](https://aiologin.com/?utm_source=wordpress.
 12. Email-Based Two-Factor Authentication (2FA)
 
 == Changelog ==
+= 2.5.3 – Nov 30, 2026 =
+* Security: Fixed secret login URL disclosure via password-protected post forms (action=postpass).
+* Security: Prevented secret login URL leak through postpass redirect Location headers.
+* Fix: Email OTP now shows an error for unregistered emails instead of opening the code screen.
+* Fix: Escaped filtered registration and lost-password link output on customized login templates.
+* Fix: Customizer login preview uses site_url() for subdirectory WordPress installs.
+* Fix: Omit network-managed reCAPTCHA secret keys from site-admin REST settings responses.
+
 = 2.5.2 – Nov 11, 2026 =
 * Improvement: Improved multisite REST API permission checks and access control.
 * Improvement: Improved plugin activation and database table creation reliability.

@@ -618,14 +618,9 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 		 * @return string
 		 */
 		private function get_login_customizer_target_url() {
-			// Use home_url (not site_url) so Change WP Login does not rewrite the preview
-			// to the custom slug — Customizer messenger + controls need real wp-login.php (AIOL-806).
-			$preview_url = add_query_arg(
-				array(
-					'aio_login_customizer_preview' => '1',
-				),
-				home_url( '/wp-login.php' )
-			);
+			// AIOL-814: site_url() for correct path when WP is in a subdirectory.
+			// Include preview flag in the path so CWPAL site_url rewrite keeps real wp-login.php (AIOL-806).
+			$preview_url = site_url( 'wp-login.php?aio_login_customizer_preview=1', 'login' );
 
 			$return_after_close = admin_url( 'admin.php?page=aio-login' );
 
@@ -1023,6 +1018,37 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 			return rest_ensure_response($logs);
 		}
 
+		/**
+		 * Whether the current user may view activity counts for a blog.
+		 *
+		 * Network admins may view any site (including aggregate blog_id=0).
+		 * Site admins may only view sites they administer.
+		 *
+		 * @param int $blog_id Blog ID (0 = network aggregate).
+		 * @return bool
+		 */
+		private function user_can_view_blog_activity_counts($blog_id)
+		{
+			if (current_user_can('manage_network_options')) {
+				return true;
+			}
+
+			$blog_id = absint($blog_id);
+			if ($blog_id <= 0) {
+				return false;
+			}
+
+			if (!is_user_member_of_blog(get_current_user_id(), $blog_id)) {
+				return false;
+			}
+
+			switch_to_blog($blog_id);
+			$allowed = current_user_can('manage_options');
+			restore_current_blog();
+
+			return $allowed;
+		}
+
 		public function get_counts($request)
 		{
 			$type = 'success';
@@ -1038,6 +1064,13 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 
 			if (isset($request['blog_id']) && Network_Settings::is_multisite_install()) {
 				$blog_id = absint($request['blog_id']);
+				if (!$this->user_can_view_blog_activity_counts($blog_id)) {
+					return new \WP_Error(
+						'forbidden',
+						__('You are not allowed to view activity for this site.', 'change-wp-admin-login'),
+						array('status' => 403)
+					);
+				}
 				$count = Network_Settings::get_network_counts($type, $duration, $blog_id);
 				return rest_ensure_response(array('count' => absint($count)));
 			}

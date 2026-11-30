@@ -311,7 +311,11 @@ body.login:not(.interim-login) #registerform > .language-switcher .button {
 		 */
 		public function login_header_url( $url ) {
 			if ( ! empty( $this->logo_url ) ) {
-				$url = $this->logo_url;
+				$custom = esc_url( $this->logo_url );
+				$scheme = strtolower( (string) wp_parse_url( $custom, PHP_URL_SCHEME ) );
+				if ( '' !== $custom && in_array( $scheme, array( 'http', 'https' ), true ) ) {
+					$url = $custom;
+				}
 			}
 			return $url;
 		}

@@ -347,8 +347,7 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 					'token'     => $challenge['token'],
 					'length'    => OTP_Settings::get_otp_length( 'email' ),
 					'resend_in' => $challenge['resend_in'],
-					// Same wording as unregistered path (anti-enumeration).
-					'message'   => __( 'If an account exists for this email, a verification code has been sent.', 'change-wp-admin-login' ),
+					'message'   => __( 'A verification code has been sent to your email.', 'change-wp-admin-login' ),
 				)
 			);
 		}
@@ -660,25 +659,26 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 		}
 
 		/**
-		 * Anti-enumeration: same success shape as a real challenge; no account-existence signal.
+		 * Reject OTP send when no matching account exists.
+		 *
+		 * AIOL-821: return an error so the UI stays on the contact step (do not open the code screen).
 		 *
 		 * @param string $channel email|sms.
 		 */
 		private function reject_unregistered_otp_user( $channel ) {
-			$channel = ( 'sms' === $channel ) ? 'sms' : 'email';
-			$length  = OTP_Settings::get_otp_length( $channel );
-			$message = ( 'sms' === $channel )
-				? __( 'If an account is linked to this phone number, a verification code has been sent.', 'change-wp-admin-login' )
-				: __( 'If an account exists for this email, a verification code has been sent.', 'change-wp-admin-login' );
+			$message = __( 'Account not found. Please register first.', 'change-wp-admin-login' );
 
-			wp_send_json_success(
-				array(
-					'token'     => wp_generate_password( 32, false ),
-					'length'    => $length,
-					'resend_in' => 30,
-					'message'   => $message,
-				)
+			$data = array(
+				'code'    => 'not_registered',
+				'message' => $message,
 			);
+
+			$register_url = $this->get_registration_url();
+			if ( '' !== $register_url ) {
+				$data['register_url'] = $register_url;
+			}
+
+			wp_send_json_error( $data );
 		}
 
 		/**

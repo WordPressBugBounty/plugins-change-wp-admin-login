@@ -470,7 +470,12 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 			$length = max( 6, min( 8, (int) $length ) );
 			$min    = (int) pow( 10, $length - 1 );
 			$max    = (int) pow( 10, $length ) - 1;
-			return (string) wp_rand( $min, $max );
+
+			try {
+				return (string) random_int( $min, $max );
+			} catch ( \Exception $e ) {
+				return (string) wp_rand( $min, $max );
+			}
 		}
 
 		/**

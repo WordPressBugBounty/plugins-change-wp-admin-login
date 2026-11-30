@@ -367,24 +367,37 @@ if (!class_exists('AIO_Login\\Google_Recaptcha\\Google_Recaptcha')) {
 
 		public function get_settings()
 		{
-			$response = array(
-				'enabled' => $this->is_enabled,
-				'validated' => Captcha_Validation::is_validated('recaptcha'),
-				'version' => $this->normalize_recaptcha_version( $this->version ),
-				'v2_site_key' => get_option('aio_login_google_recaptcha_v2_site_key', ''),
-				'v2_secret_key' => get_option('aio_login_google_recaptcha_v2_secret_key', ''),
-				'theme' => $this->theme,
-				'v3_site_key' => get_option('aio_login_google_recaptcha_v3_site_key', ''),
-				'v3_secret_key' => get_option('aio_login_google_recaptcha_v3_secret_key', ''),
-				'threshold' => $this->threshold,
-				'nonce' => wp_create_nonce('google-recaptcha'),
-			);
+			$v2_secret_key = (string) get_option( 'aio_login_google_recaptcha_v2_secret_key', '' );
+			$v3_secret_key = (string) get_option( 'aio_login_google_recaptcha_v3_secret_key', '' );
+			$network       = null;
 
+			// AIOL-814: do not expose network-managed / inherited secrets to site admins who cannot edit them.
 			if ( class_exists( '\AIO_Login\Multisite\Network_Settings' ) ) {
-				$response['network'] = \AIO_Login\Multisite\Network_Settings::get_feature_context( 'google_recaptcha' );
+				$network = \AIO_Login\Multisite\Network_Settings::get_feature_context( 'google_recaptcha' );
+				if ( empty( $network['can_edit'] ) ) {
+					$v2_secret_key = '';
+					$v3_secret_key = '';
+				}
 			}
 
-			return rest_ensure_response($response);
+			$response = array(
+				'enabled'       => $this->is_enabled,
+				'validated'     => Captcha_Validation::is_validated( 'recaptcha' ),
+				'version'       => $this->normalize_recaptcha_version( $this->version ),
+				'v2_site_key'   => get_option( 'aio_login_google_recaptcha_v2_site_key', '' ),
+				'v2_secret_key' => $v2_secret_key,
+				'theme'         => $this->theme,
+				'v3_site_key'   => get_option( 'aio_login_google_recaptcha_v3_site_key', '' ),
+				'v3_secret_key' => $v3_secret_key,
+				'threshold'     => $this->threshold,
+				'nonce'         => wp_create_nonce( 'google-recaptcha' ),
+			);
+
+			if ( null !== $network ) {
+				$response['network'] = $network;
+			}
+
+			return rest_ensure_response( $response );
 		}
 
 		public function save_settings(\WP_REST_Request $request)

@@ -1495,8 +1495,8 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 						: 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=customizer_pro-popup',
 					'pricingUrl'        => 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=customizer_pro-popup',
 					'assetsUrl'         => AIO_LOGIN__DIR_URL . 'assets/',
-					// home_url avoids Change WP Login site_url rewrite (AIOL-806).
-					'loginPhpUrl'       => home_url( '/wp-login.php' ),
+					// AIOL-814: site_url for subdir installs. Preview flag keeps CWPAL from rewriting (AIOL-806).
+					'loginPhpUrl'       => site_url( 'wp-login.php?aio_login_customizer_preview=1', 'login' ),
 					'homeUrl'           => home_url( '/' ),
 					// Only AIO Login → Customize launch (or explicit preview flag) starts on wp-login.php.
 					'forceLoginPreview' => $force_login_preview,

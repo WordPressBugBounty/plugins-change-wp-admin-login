@@ -600,6 +600,12 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 
 				if ( ( str_contains( rawurldecode( $request_url ), 'wp-login.php' ) || ( isset( $request['path'] ) && untrailingslashit( $request['path'] ) === site_url( 'wp-login', 'relative' ) ) ) && ! is_admin() ) {
 
+					// AIOL-813: let core handle password-form POSTs on the real wp-login.php.
+					// Do not rewrite URI, set $pagenow, or re-require wp-login.php (that causes a blank page).
+					if ( $this->request_is_postpass_post() ) {
+						return;
+					}
+
 					// AIOL-806: defer block vs Customizer passthrough until wp_loaded (auth ready).
 					if ( $this->request_has_customizer_login_preview_flags() ) {
 						$this->customizer_wp_login_pending = true;
@@ -634,6 +640,11 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		 */
 		public function wp_loaded() {
 			global $pagenow;
+
+			// AIOL-813: postpass POSTs are already executing real wp-login.php — do not redirect/404/re-require.
+			if ( $this->request_is_postpass_post() ) {
+				return;
+			}
 
 			// AIOL-806: authorized Customizer preview may use real wp-login.php; others still get 404.
 			if ( $this->customizer_wp_login_pending ) {
@@ -728,6 +739,16 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		 * @return string
 		 */
 		public function wp_redirect( $location ) {
+			// AIOL-819: during postpass, never rewrite a wp-login.php Location into the secret slug
+			// (e.g. redirect_to / Referer pointing at wp-login.php). Send users home instead.
+			if (
+				$this->request_is_postpass_post()
+				&& $this->url_points_to_wp_login( $location )
+				&& ! $this->url_is_postpass_login( $location )
+			) {
+				return home_url( '/' );
+			}
+
 			return $this->filter_wp_login_php( $location );
 		}
 
@@ -744,6 +765,17 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 
 			// AIOL-806: keep Customizer preview on real wp-login.php (messenger + controls).
 			if ( $this->url_is_customizer_login_preview( $url ) ) {
+				return $url;
+			}
+
+			// AIOL-813: never rewrite postpass — password forms must not expose the secret login slug.
+			if ( $this->url_is_postpass_login( $url ) ) {
+				return $url;
+			}
+
+			// AIOL-819 defense-in-depth: during postpass POST, leave any wp-login.php URL alone
+			// (site_url / network_site_url) so bare wp-login.php is never rewritten to the secret slug.
+			if ( $this->request_is_postpass_post() && $this->url_points_to_wp_login( $url ) ) {
 				return $url;
 			}
 
@@ -808,6 +840,48 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		}
 
 		/**
+		 * Whether a URL is the core post-password form endpoint (wp-login.php?action=postpass).
+		 *
+		 * AIOL-813: these URLs must stay on wp-login.php so password forms never print the secret slug.
+		 *
+		 * @param string $url URL.
+		 * @return bool
+		 */
+		private function url_is_postpass_login( $url ) {
+			if ( ! $this->url_points_to_wp_login( $url ) ) {
+				return false;
+			}
+			$query = wp_parse_url( $url, PHP_URL_QUERY );
+			if ( ! is_string( $query ) || '' === $query ) {
+				return false;
+			}
+			wp_parse_str( $query, $args );
+			return isset( $args['action'] ) && 'postpass' === $args['action'];
+		}
+
+		/**
+		 * Whether the current request is a core post-password form submission.
+		 *
+		 * AIOL-813: must reach wp-login.php so the password cookie can be set.
+		 *
+		 * @return bool
+		 */
+		private function request_is_postpass_post() {
+			if ( ! isset( $_SERVER['REQUEST_METHOD'] ) || 'POST' !== $_SERVER['REQUEST_METHOD'] ) {
+				return false;
+			}
+
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Core postpass; action from request only.
+			$action = isset( $_REQUEST['action'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['action'] ) ) : '';
+			if ( '' === $action && isset( $_SERVER['QUERY_STRING'] ) ) {
+				wp_parse_str( sanitize_text_field( wp_unslash( $_SERVER['QUERY_STRING'] ) ), $query_args );
+				$action = isset( $query_args['action'] ) ? (string) $query_args['action'] : '';
+			}
+
+			return 'postpass' === $action;
+		}
+
+		/**
 		 * Whether the current script path is a real wp-admin request.
 		 *
 		 * Must not match plugin slugs like "change-wp-admin-login".
@@ -855,7 +929,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		 * @return string
 		 */
 		public function welcome_email( $value ) {
-			return str_replace( 'wp-login.php', trailingslashit( get_site_option( 'rwl_page', 'login' ) ), $value );
+			return str_replace( 'wp-login.php', trailingslashit( $this->new_login_slug() ), $value );
 		}
 
 		/**

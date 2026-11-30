@@ -268,7 +268,8 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 					esc_url( wp_registration_url() ),
 					esc_html__( 'Register', 'change-wp-admin-login' )
 				);
-				echo apply_filters( 'register', $registration_url ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				// AIOL-814: escape after filter (allowlisted HTML only).
+				echo wp_kses_post( apply_filters( 'register', $registration_url ) );
 				echo '<span class="aio-login__template-09-nav-sep" aria-hidden="true">&nbsp;' . esc_html( trim( $login_link_separator ) ) . '&nbsp;</span>';
 			}
 
@@ -277,7 +278,7 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 				esc_url( wp_lostpassword_url() ),
 				esc_html__( 'Lost your password?', 'change-wp-admin-login' )
 			);
-			echo apply_filters( 'lost_password_html_link', $lost_password_link ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo wp_kses_post( apply_filters( 'lost_password_html_link', $lost_password_link ) );
 
 			echo '</div>';
 
@@ -305,7 +306,7 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 				esc_url( wp_login_url() ),
 				esc_html__( 'Log in', 'change-wp-admin-login' )
 			);
-			echo $login_link; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo wp_kses_post( $login_link );
 
 			echo '<span class="aio-login__template-09-nav-sep" aria-hidden="true">&nbsp;' . esc_html( trim( $login_link_separator ) ) . '&nbsp;</span>';
 
@@ -314,7 +315,7 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 				esc_url( wp_lostpassword_url() ),
 				esc_html__( 'Lost your password?', 'change-wp-admin-login' )
 			);
-			echo apply_filters( 'lost_password_html_link', $lost_password_link ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo wp_kses_post( apply_filters( 'lost_password_html_link', $lost_password_link ) );
 
 			echo '</div>';
 
@@ -404,8 +405,12 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 		 * @return string
 		 */
 		public function filter_login_header_url( $url ) {
-			$custom = get_option( 'aio_login_logo_url', '' );
-			return ! empty( $custom ) ? esc_url( $custom ) : $url;
+			$custom = esc_url( (string) get_option( 'aio_login_logo_url', '' ) );
+			if ( '' === $custom ) {
+				return $url;
+			}
+			$scheme = strtolower( (string) wp_parse_url( $custom, PHP_URL_SCHEME ) );
+			return in_array( $scheme, array( 'http', 'https' ), true ) ? $custom : $url;
 		}
 
 		/**

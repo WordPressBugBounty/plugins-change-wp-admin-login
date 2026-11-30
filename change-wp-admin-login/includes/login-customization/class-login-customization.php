@@ -147,7 +147,7 @@ if ( ! class_exists( 'AIO_Login\\Login_Customization\\Login_Customization' ) ) {
 				}
 
 				if ( isset( $params['redirect_url'] ) ) {
-					$redirect_url = sanitize_text_field( wp_unslash( $params['redirect_url'] ) );
+					$redirect_url = $this->sanitize_logo_redirect_url( wp_unslash( $params['redirect_url'] ) );
 				}
 
 				if ( isset( $params['logo_width'] ) ) {
@@ -183,6 +183,26 @@ if ( ! class_exists( 'AIO_Login\\Login_Customization\\Login_Customization' ) ) {
 					'status' => 401
 				)
 			);
+		}
+
+		/**
+		 * Sanitize login logo link URL (http/https only).
+		 *
+		 * @param string $url Raw URL.
+		 * @return string
+		 */
+		private function sanitize_logo_redirect_url( $url ) {
+			$url = esc_url_raw( trim( (string) $url ) );
+			if ( '' === $url ) {
+				return '';
+			}
+
+			$scheme = strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) );
+			if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
+				return '';
+			}
+
+			return $url;
 		}
 
 		/**
