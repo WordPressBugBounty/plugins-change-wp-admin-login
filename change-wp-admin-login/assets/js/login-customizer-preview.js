@@ -76,32 +76,13 @@
 		return '';
 	}
 
+	/**
+	 * Typography is Pro-only (AIOL-832). Free never loads Google Fonts / local font CSS.
+	 */
 	function ensureFontLink(fontFamily) {
-		var id = 'aio-login-pro-customizer-font';
-		var existing = document.getElementById(id);
-		if (!fontFamily || fontFamily === 'Inherit') {
-			if (existing) existing.parentNode.removeChild(existing);
-			return;
+		if (typeof window.aioLoginProEnsureFontCss === 'function') {
+			window.aioLoginProEnsureFontCss(fontFamily);
 		}
-		var name = String(fontFamily).trim();
-		var href = '';
-		var cfg = window.aioLoginPreviewConfig || {};
-		var freeBase = cfg.freeAssetsUrl || '';
-		if (name === 'Roboto' && freeBase) {
-			href = freeBase + 'css/login-fonts-roboto.css';
-		} else if (name === 'Open Sans' && freeBase) {
-			href = freeBase + 'css/login-fonts-open-sans.css';
-		} else {
-			// Pro catalog may still use Google Fonts CDN.
-			href = 'https://fonts.googleapis.com/css2?family=' + name.replace(/\s+/g, '+') + ':wght@300;400;500;600;700&display=swap';
-		}
-		if (!existing) {
-			existing = document.createElement('link');
-			existing.id = id;
-			existing.rel = 'stylesheet';
-			document.head.appendChild(existing);
-		}
-		existing.href = href;
 	}
 
 	function ensureStyleEl() {
@@ -489,10 +470,7 @@
 			css += '}';
 		}
 
-		// Typography (apply widely; match PHP $strong_specific)
-		if (state.fontFamily && state.fontFamily !== 'Inherit') {
-			css += bodyStrong + ', ' + bodyStrong + ' * {font-family:"' + cssEscape(state.fontFamily) + '", sans-serif !important;}';
-		}
+		// Typography / font-family CSS is Pro-only (AIOL-832).
 
 		// Logo (disable rule is appended at end of buildCSS so it wins over template-09 #login h1.wp-login-logo)
 		var logoW = pxPositive(state.logoW);

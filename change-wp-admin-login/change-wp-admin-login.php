@@ -7,7 +7,7 @@
  * Description: AIO Login secures and customizes your WordPress login page with a custom login URL, email OTP, 2FA, reCAPTCHA, and more.
  * Requires at least: 6.2
  * Requires PHP: 7.4
- * Version: 2.5.3
+ * Version: 2.5.4
  * Text Domain: change-wp-admin-login
  * Domain Path: /languages
  * License: GPLv2 or later

@@ -264,8 +264,8 @@
 			try {
 				wp.customize('aio_login_el_text_font_family', function (fam) {
 					var v = fam.get();
-					if (v) {
-						aioLoginEnsureGoogleFontCss(v);
+					if (v && typeof window.aioLoginProEnsureFontCss === 'function') {
+						window.aioLoginProEnsureFontCss(v);
 					}
 				});
 			} catch (e2) {}
@@ -399,34 +399,19 @@
 		}
 	}
 
+	/**
+	 * Typography is Pro-only (AIOL-832). Free never loads Google Fonts CDN or bundled font CSS.
+	 */
 	function aioLoginEnsureGoogleFontCss(family) {
-		if (!family || family === 'Inherit') {
-			return;
+		if (typeof window.aioLoginProEnsureFontCss === 'function') {
+			window.aioLoginProEnsureFontCss(family);
 		}
-		var id = 'aio-gf-' + String(family).replace(/[^a-z0-9]+/gi, '-');
-		if (document.getElementById(id)) {
-			return;
-		}
-		var link = document.createElement('link');
-		link.id = id;
-		link.rel = 'stylesheet';
-		var name = String(family).trim();
-		var cfg = window.aioLoginCustomizer || {};
-		var freeBase = cfg.assetsUrl || '';
-		if (name === 'Roboto' && freeBase) {
-			link.href = freeBase + 'css/login-fonts-roboto.css';
-		} else if (name === 'Open Sans' && freeBase) {
-			link.href = freeBase + 'css/login-fonts-open-sans.css';
-		} else {
-			link.href =
-				'https://fonts.googleapis.com/css2?family=' +
-				encodeURIComponent(name).replace(/%20/g, '+') +
-				':wght@400;600&display=swap';
-		}
-		document.head.appendChild(link);
 	}
 
 	function aioLoginInitFontGridLazyLoad() {
+		if (typeof window.aioLoginProEnsureFontCss !== 'function') {
+			return;
+		}
 		if (typeof IntersectionObserver === 'undefined') {
 			document.querySelectorAll('.aio-login__customizer-font-item').forEach(function (btn) {
 				aioLoginEnsureGoogleFontCss(btn.getAttribute('data-font'));

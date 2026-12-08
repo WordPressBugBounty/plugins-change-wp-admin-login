@@ -2,8 +2,8 @@
 /**
  * Free-tier login template renderer (Modern Center + Future Tech).
  *
- * Loaded only when AIO Login Pro is inactive. Premium templates and Google Fonts
- * catalog rendering live in aio-login-pro (Guideline 5).
+ * Loaded only when AIO Login Pro is inactive. Premium templates and typography /
+ * Google Fonts live in aio-login-pro (Guideline 5 / AIOL-832).
  *
  * @package AIO_Login
  */
@@ -79,7 +79,8 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 		/**
 		 * Legacy `aio_login_elements_settings` merged with Customizer options.
 		 * Customizer saves `aio_login_el_*` options; sync to the array can lag or Vue REST save can overwrite the array.
-		 * Also copies `text_font_family` into input/button when those are empty/Inherit so CSS matches live preview.
+		 *
+		 * Free ignores font-family keys (AIOL-832); Pro owns typography output.
 		 *
 		 * @return array<string, mixed>
 		 */
@@ -90,7 +91,6 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 			}
 			// Same map as Login_Customizer::customize_save_after — options always win so output matches Customizer even if the legacy array is stale.
 			$el_option_map = array(
-				'text_font_family'     => 'aio_login_el_text_font_family',
 				'background_repeat'    => 'aio_login_el_background_repeat',
 				'background_position'  => 'aio_login_el_background_position',
 				'background_size'      => 'aio_login_el_background_size',
@@ -129,24 +129,8 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 					$settings[ $legacy_key ] = $val;
 				}
 			}
-			// Full catalog is Pro-only; Free may use Inherit + Roboto + Open Sans.
-			$google_fonts_ok = (bool) apply_filters( 'aio_login_plan_allows_customizer_google_fonts', false );
-			if ( ! $google_fonts_ok ) {
-				$free_fonts = array( 'Inherit', 'Roboto', 'Open Sans' );
-				foreach ( array( 'text_font_family', 'input_font_family', 'btn_font_family' ) as $font_key ) {
-					if ( empty( $settings[ $font_key ] ) || ! in_array( (string) $settings[ $font_key ], $free_fonts, true ) ) {
-						$settings[ $font_key ] = 'Inherit';
-					}
-				}
-			}
-			if ( ! empty( $settings['text_font_family'] ) && 'Inherit' !== $settings['text_font_family'] ) {
-				if ( empty( $settings['input_font_family'] ) || 'Inherit' === $settings['input_font_family'] ) {
-					$settings['input_font_family'] = $settings['text_font_family'];
-				}
-				if ( empty( $settings['btn_font_family'] ) || 'Inherit' === $settings['btn_font_family'] ) {
-					$settings['btn_font_family'] = $settings['text_font_family'];
-				}
-			}
+			// Free never applies custom fonts (AIOL-832); leave DB values alone for Pro.
+			unset( $settings['text_font_family'], $settings['input_font_family'], $settings['btn_font_family'] );
 			return $settings;
 		}
 
@@ -347,48 +331,7 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 				aio_login_localize_login_customizer_preview_script( 'aio-login-free-login-customizer-preview' );
 			}
 
-			$settings = $this->get_effective_elements_settings();
-			$fonts = array();
-			if (!empty($settings['input_font_family']) && $settings['input_font_family'] !== 'Inherit') {
-				$fonts[] = $settings['input_font_family'];
-			}
-			if (!empty($settings['btn_font_family']) && $settings['btn_font_family'] !== 'Inherit') {
-				$fonts[] = $settings['btn_font_family'];
-			}
-			if (!empty($settings['text_font_family']) && $settings['text_font_family'] !== 'Inherit') {
-				$fonts[] = $settings['text_font_family'];
-			}
-
-			if ( ! empty( $fonts ) ) {
-				$fonts   = array_unique( $fonts );
-				$ver     = defined( 'AIO_LOGIN__VERSION' ) ? AIO_LOGIN__VERSION : '1.0.0';
-				$handles = array();
-				foreach ( $fonts as $font ) {
-					$slug = strtolower( str_replace( ' ', '-', (string) $font ) );
-					if ( 'roboto' === $slug ) {
-						wp_enqueue_style(
-							'aio-login-font-roboto',
-							AIO_LOGIN__DIR_URL . 'assets/css/login-fonts-roboto.css',
-							array(),
-							$ver
-						);
-						$handles[] = 'aio-login-font-roboto';
-					} elseif ( 'open-sans' === $slug ) {
-						wp_enqueue_style(
-							'aio-login-font-open-sans',
-							AIO_LOGIN__DIR_URL . 'assets/css/login-fonts-open-sans.css',
-							array(),
-							$ver
-						);
-						$handles[] = 'aio-login-font-open-sans';
-					}
-				}
-				// Compatibility handle for any code expecting the old fonts style handle.
-				if ( ! empty( $handles ) ) {
-					wp_register_style( 'aio-login-elements-fonts', false, $handles, $ver );
-					wp_enqueue_style( 'aio-login-elements-fonts' );
-				}
-			}
+			// Typography / Google Fonts are Pro-only (AIOL-832); Free does not enqueue font CSS.
 
 			// Hide logo AFTER template CSS: inline on `login` prints before aio-login-free-template.css, so template
 			// rules like `#login h1 { display: block !important; }` were overriding display:none from the filter.
@@ -680,9 +623,6 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 				if (!empty($settings['input_border_radius']) && $settings['input_border_radius'] != 4) {
 					$input_styles .= 'border-radius: ' . esc_attr($settings['input_border_radius']) . 'px !important;';
 				}
-				if (!empty($settings['input_font_family']) && $settings['input_font_family'] !== 'Inherit') {
-					$input_styles .= 'font-family: "' . esc_attr($settings['input_font_family']) . '", sans-serif !important;';
-				}
 				if (!empty($settings['input_font_size'])) {
 					$input_styles .= 'font-size: ' . esc_attr($settings['input_font_size']) . 'px !important;';
 				}
@@ -727,9 +667,6 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 				if ( ! empty( $settings['btn_text_size'] ) ) {
 					$btn_styles .= 'font-size: ' . absint( $settings['btn_text_size'] ) . 'px !important;';
 				}
-				if ( ! empty( $settings['btn_font_family'] ) && 'Inherit' !== $settings['btn_font_family'] ) {
-					$btn_styles .= 'font-family: "' . esc_attr( $settings['btn_font_family'] ) . '", sans-serif !important;';
-				}
 				if ( ! empty( $settings['btn_shadow'] ) ) {
 					$btn_shadow_opacity = isset( $settings['btn_shadow_opacity'] ) ? (float) $settings['btn_shadow_opacity'] : 0.2;
 					if ( $btn_shadow_opacity < 0 ) { $btn_shadow_opacity = 0; }
@@ -766,9 +703,6 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 					// Be very careful overriding label colors as themes have carefully chosen white/black presets
 					$label_styles .= 'color: ' . esc_attr($settings['label_color']) . ' !important;';
 				}
-				if (!empty($settings['text_font_family']) && $settings['text_font_family'] !== 'Inherit') {
-					$label_styles .= 'font-family: "' . esc_attr($settings['text_font_family']) . '", sans-serif !important;';
-				}
 				if ( ! empty( $settings['label_font_size'] ) ) {
 					$label_styles .= 'font-size: ' . absint( $settings['label_font_size'] ) . 'px !important;';
 				}
@@ -801,13 +735,7 @@ if (!class_exists('AIO_Login\\Login_Customization\\Login_Customization_Output_Fr
 					$css .= '.wp-login-lost-password { ' . $link_styles . ' }';
 				}
 
-				// Match Customizer preview: text font applies site-wide on the login screen (headings via ::before, links, etc.).
-				// Labels alone are not enough (e.g. template-09 hides labels; title is #loginform > p::before).
-				if ( ! empty( $settings['text_font_family'] ) && 'Inherit' !== $settings['text_font_family'] ) {
-					$ff = esc_attr( $settings['text_font_family'] );
-					$css .= $strong_specific . ', ' . $strong_specific . ' * { font-family: "' . $ff . '", sans-serif !important; }';
-					$css .= $strong_specific . ' .dashicons, ' . $strong_specific . ' .dashicons:before, ' . $strong_specific . ' .dashicons-before:before { font-family: dashicons !important; }';
-				}
+				// Font-family CSS is Pro-only (AIOL-832).
 			}
 
 			// Forgot password screen (login-action-lostpassword).

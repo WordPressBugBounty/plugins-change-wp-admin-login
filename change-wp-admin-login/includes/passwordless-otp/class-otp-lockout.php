@@ -9,6 +9,7 @@ namespace AIO_Login\Passwordless_Otp;
 
 use AIO_Login\Helper\Helper;
 use AIO_Login\Login_Controller\Failed_Logins;
+use AIO_Login\Login_Controller\Security_Controls;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -32,6 +33,36 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Lockout' ) ) {
 
 		/** @deprecated Legacy key — treated as verify lockout for backward compatibility. */
 		private const LEGACY_LOCKOUT_PREFIX = 'aio_login_otp_lockout_until_';
+
+		/**
+		 * Whether Block IP Address (whitelist/blacklist) denies this visitor.
+		 *
+		 * Passwordless OTP/Magic Link bypass wp_authenticate, so they must call this
+		 * explicitly — Security_Controls only hooks aio_login__wp_authenticate_user.
+		 *
+		 * @param string $ip Optional IP (defaults to current visitor).
+		 * @return bool
+		 */
+		public static function is_security_controls_ip_blocked( $ip = '' ) {
+			if ( ! class_exists( Security_Controls::class ) ) {
+				return false;
+			}
+
+			return Security_Controls::get_instance()->is_ip_blocked( $ip );
+		}
+
+		/**
+		 * User-facing message from Block IP Address settings.
+		 *
+		 * @return string
+		 */
+		public static function get_security_controls_block_message() {
+			if ( class_exists( Security_Controls::class ) ) {
+				return Security_Controls::get_instance()->get_block_message();
+			}
+
+			return __( 'Your IP Address is blocked', 'change-wp-admin-login' );
+		}
 
 		/**
 		 * Whether this IP is blocked for OTP operations.
@@ -119,6 +150,10 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Lockout' ) ) {
 				$ip = Helper::get_ip();
 			}
 
+			if ( self::is_security_controls_ip_blocked( $ip ) ) {
+				return true;
+			}
+
 			if ( false !== self::is_ip_blocked( $ip, 'verify' ) ) {
 				return true;
 			}
@@ -141,6 +176,10 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Lockout' ) ) {
 		public static function get_passwordless_verify_blocked_message( $ip = '', $identifier = '', $channel = 'email' ) {
 			if ( empty( $ip ) ) {
 				$ip = Helper::get_ip();
+			}
+
+			if ( self::is_security_controls_ip_blocked( $ip ) ) {
+				return self::get_security_controls_block_message();
 			}
 
 			if ( false !== self::is_ip_blocked( $ip, 'verify' ) ) {

@@ -69,6 +69,13 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 
 			$ip = Helper::get_ip();
 
+			if ( OTP_Lockout::is_security_controls_ip_blocked( $ip ) ) {
+				return new \WP_Error(
+					'ip_blocked',
+					OTP_Lockout::get_security_controls_block_message()
+				);
+			}
+
 			if ( OTP_Lockout::is_ip_blocked( $ip, 'verify' ) ) {
 				return new \WP_Error(
 					'verify_blocked',
@@ -163,6 +170,13 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 			$channel    = $session['channel'];
 			$identifier = isset( $session['identifier'] ) ? (string) $session['identifier'] : '';
 
+			if ( OTP_Lockout::is_security_controls_ip_blocked( $ip ) ) {
+				return new \WP_Error(
+					'ip_blocked',
+					OTP_Lockout::get_security_controls_block_message()
+				);
+			}
+
 			if ( OTP_Lockout::is_ip_blocked( $ip, 'verify' ) ) {
 				return new \WP_Error(
 					'verify_blocked',
@@ -252,6 +266,9 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 		public static function verify_challenge( $token, $otp ) {
 			$token = self::normalize_session_token( $token );
 			$ip    = Helper::get_ip();
+			if ( OTP_Lockout::is_security_controls_ip_blocked( $ip ) ) {
+				return new \WP_Error( 'ip_blocked', OTP_Lockout::get_security_controls_block_message() );
+			}
 			if ( OTP_Lockout::is_ip_blocked( $ip ) || Helper::is_ip_blocked( $ip ) ) {
 				return new \WP_Error( 'ip_blocked', OTP_Lockout::get_blocked_message( $ip ) );
 			}

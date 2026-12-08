@@ -20,7 +20,6 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 		 */
 		private function __construct() {
 			add_filter( 'option_aio_login__customization_templates', array( $this, 'filter_option_template_when_free' ), 10, 1 );
-			add_filter( 'option_aio_login_el_text_font_family', array( $this, 'filter_option_font_family_when_free' ), 10, 1 );
 			add_filter( 'option_aio_login_disable_logo', array( $this, 'filter_option_disable_logo_legacy' ), 10, 1 );
 			add_action( 'init', array( $this, 'maybe_persist_free_tier_defaults' ), 5 );
 
@@ -61,33 +60,6 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 		}
 
 		/**
-		 * Full Google Fonts catalog (non-Inherit beyond Free’s two fonts).
-		 *
-		 * Free defaults off — full catalog lives in Pro (Guideline 5).
-		 */
-		private function plan_allows_customizer_google_fonts() {
-			return (bool) apply_filters( 'aio_login_plan_allows_customizer_google_fonts', false );
-		}
-
-		/**
-		 * Free-tier Google Fonts (plus Inherit). Full catalog is Pro-only.
-		 *
-		 * @return array<int, string>
-		 */
-		private function get_free_google_font_slugs() {
-			return array( 'Roboto', 'Open Sans' );
-		}
-
-		/**
-		 * Allowed font families on Free (Inherit + two Google Fonts).
-		 *
-		 * @return array<int, string>
-		 */
-		private function get_free_font_family_allowlist() {
-			return array_merge( array( 'Inherit' ), $this->get_free_google_font_slugs() );
-		}
-
-		/**
 		 * When plan does not include premium templates, only free templates (default, template-8) are allowed.
 		 *
 		 * @param mixed $value Stored option value.
@@ -102,21 +74,10 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 		}
 
 		/**
-		 * When full catalog is locked, only Free allowlist fonts are returned.
-		 *
-		 * @param mixed $value Stored option value.
-		 * @return string
-		 */
-		public function filter_option_font_family_when_free( $value ) {
-			if ( $this->plan_allows_customizer_google_fonts() ) {
-				return $value;
-			}
-			$allowed = $this->get_free_font_family_allowlist();
-			return in_array( (string) $value, $allowed, true ) ? $value : 'Inherit';
-		}
-
-		/**
 		 * Persist allowed Customizer values when plan or Pro activation does not include premium options.
+		 *
+		 * Font family is Pro-only (AIOL-832): Free never registers/clamps typography; saved
+		 * `aio_login_el_text_font_family` is left intact for Pro to read.
 		 */
 		public function maybe_persist_free_tier_defaults() {
 			static $checked = false;
@@ -134,22 +95,6 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 					update_option( 'aio_login__customization_templates', 'default', false );
 				}
 			}
-
-			if ( ! $this->plan_allows_customizer_google_fonts() ) {
-				remove_filter( 'option_aio_login_el_text_font_family', array( $this, 'filter_option_font_family_when_free' ), 10 );
-				$f_raw = get_option( 'aio_login_el_text_font_family', 'Inherit' );
-				add_filter( 'option_aio_login_el_text_font_family', array( $this, 'filter_option_font_family_when_free' ), 10, 1 );
-
-				$allowed = $this->get_free_font_family_allowlist();
-				if ( ! in_array( (string) $f_raw, $allowed, true ) ) {
-					update_option( 'aio_login_el_text_font_family', 'Inherit', false );
-					$existing = get_option( 'aio_login_elements_settings', array() );
-					if ( is_array( $existing ) ) {
-						$existing['text_font_family'] = 'Inherit';
-						update_option( 'aio_login_elements_settings', $existing, false );
-					}
-				}
-			}
 		}
 
 		/**
@@ -164,20 +109,6 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 				return 'default';
 			}
 			return $value;
-		}
-
-		/**
-		 * Sanitize font family option; Free allowlist when full catalog is locked.
-		 *
-		 * @param mixed $value Value.
-		 * @return string
-		 */
-		public function sanitize_login_font_family_option( $value ) {
-			$value = is_string( $value ) ? sanitize_text_field( $value ) : '';
-			if ( $this->plan_allows_customizer_google_fonts() ) {
-				return $value;
-			}
-			return in_array( $value, $this->get_free_font_family_allowlist(), true ) ? $value : 'Inherit';
 		}
 
 		/**
@@ -373,7 +304,7 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 					'title'       => __( 'AIO Login Customize', 'change-wp-admin-login' ),
 					'priority'    => 35,
 					'capability'  => is_multisite() ? 'manage_network_options' : 'manage_options',
-					'description' => __( 'Customize your login screen with live preview (themes, logo, form, footer links, and fonts).', 'change-wp-admin-login' ),
+					'description' => __( 'Customize your login screen with live preview (themes, logo, form, and footer links).', 'change-wp-admin-login' ),
 				)
 			);
 
@@ -385,7 +316,14 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			$this->register_forgot( $wp_customize );
 			$this->register_button( $wp_customize );
 			$this->register_form_footer( $wp_customize );
-			$this->register_typography( $wp_customize );
+			/**
+			 * Register typography / Google Fonts (Pro only — AIOL-832 Guideline 5).
+			 *
+			 * Free does not ship font selection. Pro should add the section, setting, and control.
+			 *
+			 * @param \WP_Customize_Manager $wp_customize Customizer manager.
+			 */
+			do_action( 'aio_login_customizer_register_typography', $wp_customize );
 			// Custom CSS / Additional CSS bridge removed (WP.org: no arbitrary CSS on login).
 			$this->register_reset_section( $wp_customize );
 		}
@@ -454,7 +392,6 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 				'aio_login_favicon'                    => 0,
 				'aio_login_forgot_background_color'    => '',
 				'aio_login_forgot_background_image'    => 0,
-				'aio_login_el_text_font_family'        => 'Inherit',
 				'aio_login_el_background_repeat'       => 'no-repeat',
 				'aio_login_el_background_position'      => 'center center',
 				'aio_login_el_background_size'         => 'cover',
@@ -531,7 +468,7 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			$opt( 'aio_login_forgot_background_image', 0, 'absint', 'refresh' );
 
 			// New Customizer-safe options (synced into aio_login_elements_settings on save).
-			$opt( 'aio_login_el_text_font_family', 'Inherit', array( $this, 'sanitize_login_font_family_option' ) );
+			// Typography / font family is registered by Pro via aio_login_customizer_register_typography (AIOL-832).
 			$opt( 'aio_login_el_background_repeat', 'no-repeat', array( $this, 'sanitize_background_repeat' ) );
 			$opt( 'aio_login_el_background_position', 'center center', array( $this, 'sanitize_background_position' ) );
 			$opt( 'aio_login_el_background_size', 'cover', array( $this, 'sanitize_background_size' ) );
@@ -620,86 +557,6 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 						'choices'     => $choices,
 						'has_pro'    => $themes_unlocked,
 						'free_slugs' => array( 'default', 'template-8' ),
-					)
-				)
-			);
-		}
-
-		/**
-		 * Font family choices for the Customizer grid.
-		 *
-		 * Free: Inherit + 2 Google Fonts. Pro (unlocked): full catalog from Pro JSON.
-		 *
-		 * @return array<string,string> Value => label.
-		 */
-		private function get_google_font_family_choices() {
-			$choices = array(
-				'Inherit' => __( 'Inherit (Theme/WP Default)', 'change-wp-admin-login' ),
-			);
-			foreach ( $this->get_free_google_font_slugs() as $font ) {
-				$choices[ $font ] = $font;
-			}
-
-			if ( ! $this->plan_allows_customizer_google_fonts() ) {
-				return $choices;
-			}
-
-			/**
-			 * Path to full Google Fonts families JSON (Pro). Free does not ship the catalog file.
-			 *
-			 * @param string $path Absolute path or empty.
-			 */
-			$file = (string) apply_filters( 'aio_login_google_fonts_families_json', '' );
-			if ( '' === $file || ! is_readable( $file ) ) {
-				return $choices;
-			}
-			$decoded = json_decode( (string) file_get_contents( $file ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local plugin data file.
-			if ( ! is_array( $decoded ) ) {
-				return $choices;
-			}
-			foreach ( $decoded as $name ) {
-				if ( ! is_string( $name ) || '' === $name ) {
-					continue;
-				}
-				$choices[ $name ] = $name;
-			}
-			return $choices;
-		}
-
-		/**
-		 * Typography section — same font grid UI as before (not a dropdown).
-		 *
-		 * @param \WP_Customize_Manager $wp_customize Customizer.
-		 */
-		private function register_typography( $wp_customize ) {
-			require_once AIO_LOGIN__DIR_PATH . 'includes/login-customization/class-customize-control-google-fonts-grid.php';
-
-			$fonts_unlocked = $this->plan_allows_customizer_google_fonts();
-			$section        = 'aio_login_typography';
-			$wp_customize->add_section(
-				$section,
-				array(
-					'title'       => __( 'Google Fonts', 'change-wp-admin-login' ),
-					'panel'       => 'aio_login_customizer',
-					'priority'    => 80,
-					'description' => $fonts_unlocked
-						? __( 'Pick any font from the Google Fonts catalog. Applies across the login form text.', 'change-wp-admin-login' )
-						: __( 'Choose Inherit or one of the free Google Fonts. The full catalog unlocks with AIO Login Pro.', 'change-wp-admin-login' ),
-				)
-			);
-
-			// Setting registered in register_all_settings() with sanitize_login_font_family_option.
-			// Free choices (Inherit + 2 fonts) are all selectable. Full catalog only when Pro unlocks.
-			$wp_customize->add_control(
-				new Customize_Control_Google_Fonts_Grid(
-					$wp_customize,
-					'aio_login_el_text_font_family',
-					array(
-						'section'    => $section,
-						'label'      => __( 'Font family', 'change-wp-admin-login' ),
-						'choices'    => $this->get_google_font_family_choices(),
-						'has_pro'    => true,
-						'free_value' => 'Inherit',
 					)
 				)
 			);
@@ -1103,6 +960,7 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			}
 
 			$map = array(
+				// Kept for Pro: Free does not register the setting; Pro may set the option (AIOL-832).
 				'text_font_family'      => 'aio_login_el_text_font_family',
 				'background_repeat'     => 'aio_login_el_background_repeat',
 				'background_position'   => 'aio_login_el_background_position',
@@ -1455,11 +1313,17 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 				array(),
 				time()
 			);
+			$controls_src = AIO_LOGIN__DIR_URL . 'assets/js/login-customizer-controls.js';
+			$controls_ver = defined( 'AIO_LOGIN__VERSION' ) ? AIO_LOGIN__VERSION : time();
+			if ( defined( 'AIO_LOGIN_PRO__DIR_URL' ) && defined( 'AIO_LOGIN_PRO__VERSION' ) ) {
+				$controls_src = AIO_LOGIN_PRO__DIR_URL . 'assets/js/login-customizer-controls.js';
+				$controls_ver = AIO_LOGIN_PRO__VERSION;
+			}
 			wp_enqueue_script(
 				'aio-login-pro-login-customizer-controls',
-				AIO_LOGIN__DIR_URL . 'assets/js/login-customizer-controls.js',
+				$controls_src,
 				array( 'jquery', 'customize-controls' ),
-				time(),
+				$controls_ver,
 				true
 			);
 			$appsumo_popup     = function_exists( 'aiologin_pro_is_custom_license_runtime' ) && aiologin_pro_is_custom_license_runtime();

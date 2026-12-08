@@ -744,7 +744,10 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 					}
 				}
 
-				$slug = (string) get_option( 'rwl_page', 'login' );
+				$slug = (string) get_option( 'aio_login_page', '' );
+				if ( '' === $slug ) {
+					$slug = (string) get_option( 'rwl_page', 'login' );
+				}
 				$slug = trim( $slug, '/' );
 				if ( '' === $slug ) {
 					$slug = 'login';
@@ -917,7 +920,10 @@ if ( ! class_exists( 'AIO_Login\\Two_Factor\\Two_Factor_Auth' ) ) {
 			}
 
 			// Change WP Login custom slug (pretty permalinks serve index.php, not wp-login.php).
-			$slug = (string) get_option( 'rwl_page', '' );
+			$slug = (string) get_option( 'aio_login_page', '' );
+			if ( '' === $slug ) {
+				$slug = (string) get_option( 'rwl_page', '' );
+			}
 			if ( '' === $slug ) {
 				return false;
 			}

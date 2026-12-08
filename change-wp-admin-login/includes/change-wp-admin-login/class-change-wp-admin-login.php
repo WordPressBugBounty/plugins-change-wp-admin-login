@@ -95,18 +95,127 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			die;
 		}
 
+
+		/**
+		 * One-time migrate legacy rwl_* options to aio_login_* (AIOL-832).
+		 */
+		public function maybe_migrate_rwl_options() {
+			if ( get_option( 'aio_login_rwl_options_migrated' ) ) {
+				return;
+			}
+
+			$page = get_option( 'rwl_page', false );
+			if ( false !== $page && false === get_option( 'aio_login_page', false ) ) {
+				update_option( 'aio_login_page', $page, false );
+			}
+
+			$redirect_field = get_option( 'rwl_redirect_field', false );
+			if ( false !== $redirect_field && false === get_option( 'aio_login_redirect_field', false ) ) {
+				update_option( 'aio_login_redirect_field', $redirect_field, false );
+			}
+
+			$redirect = get_option( 'rwl_redirect', false );
+			if ( false !== $redirect && false === get_option( 'aio_login_redirect', false ) ) {
+				update_option( 'aio_login_redirect', $redirect, false );
+			}
+
+			if ( is_multisite() ) {
+				$site_page = get_site_option( 'rwl_page', false );
+				if ( false !== $site_page && false === get_site_option( 'aio_login_page', false ) ) {
+					update_site_option( 'aio_login_page', $site_page );
+				}
+			}
+
+			update_option( 'aio_login_rwl_options_migrated', '1', false );
+		}
+
+		/**
+		 * Login slug option with legacy rwl_page fallback.
+		 *
+		 * @param mixed $default Default when neither option is set.
+		 * @return mixed
+		 */
+		private function get_login_page_option( $default = '' ) {
+			$val = get_option( 'aio_login_page', null );
+			if ( null === $val ) {
+				$val = get_option( 'rwl_page', $default );
+			}
+			return $val;
+		}
+
+		/**
+		 * Network login slug with legacy fallback.
+		 *
+		 * @param mixed $default Default.
+		 * @return mixed
+		 */
+		private function get_login_page_site_option( $default = 'login' ) {
+			$val = get_site_option( 'aio_login_page', null );
+			if ( null === $val ) {
+				$val = get_site_option( 'rwl_page', $default );
+			}
+			return $val;
+		}
+
+		/**
+		 * Persist login slug (prefixed option).
+		 *
+		 * @param string $value Slug.
+		 */
+		private function update_login_page_option( $value ) {
+			update_option( 'aio_login_page', $value );
+		}
+
+		/**
+		 * Delete login slug (new + legacy).
+		 */
+		private function delete_login_page_option() {
+			delete_option( 'aio_login_page' );
+			delete_option( 'rwl_page' );
+		}
+
+		/**
+		 * Persist network login slug.
+		 *
+		 * @param string $value Slug.
+		 */
+		private function update_login_page_site_option( $value ) {
+			update_site_option( 'aio_login_page', $value );
+		}
+
+		/**
+		 * Redirect path option with legacy rwl_redirect_field fallback.
+		 *
+		 * @param mixed $default Default.
+		 * @return mixed
+		 */
+		private function get_redirect_field_option( $default = '' ) {
+			$val = get_option( 'aio_login_redirect_field', null );
+			if ( null === $val ) {
+				$val = get_option( 'rwl_redirect_field', $default );
+			}
+			return $val;
+		}
+
+		/**
+		 * Persist redirect path.
+		 *
+		 * @param string $value Path slug.
+		 */
+		private function update_redirect_field_option( $value ) {
+			update_option( 'aio_login_redirect_field', $value );
+		}
+
 		/**
 		 * New login slug.
 		 *
 		 * @return string
 		 */
 		private function new_login_slug() {
-			if ( get_option( 'rwl_page' ) ) {
-				$slug = get_option( 'rwl_page' );
-			}
+			$slug = $this->get_login_page_option( '' );
 
 			if ( is_multisite() && is_plugin_active_for_network( $this->basename() ) ) {
-				$slug = get_site_option( 'rwl_page', 'login' );
+				$slug = $this->get_login_page_site_option( 'login' );
 			}
 
 			if ( empty( $slug ) ) {
@@ -144,6 +253,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 				return;
 			}
 
+			$this->maybe_migrate_rwl_options();
 			add_action( 'admin_init', array( $this, 'admin_init' ) );
 			add_action( 'admin_notices', array( $this, 'admin_notices' ) );
 			add_action( 'network_admin_notices', array( $this, 'admin_notices' ) );
@@ -206,7 +316,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 				return;
 			}
 
-			$value = get_site_option( 'rwl_page', 'login' );
+			$value = $this->get_login_page_site_option( 'login' );
 			?>
 			<h3><?php echo esc_html__( 'Custom Login URL', 'change-wp-admin-login' ); ?></h3>
 			<p>
@@ -222,9 +332,9 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 					<th scope="row"><?php echo esc_html__( 'Networkwide default', 'change-wp-admin-login' ); ?></th>
 					<td>
 						<input
-							id="rwl-page-input"
+							id="aio-login-page-input"
 							type="text"
-							name="rwl_page"
+							name="aio_login_page"
 							value="<?php echo esc_attr( $value ); ?>"
 						/>
 					</td>
@@ -243,10 +353,16 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 
 			check_admin_referer( 'siteoptions' );
 
-			if ( isset( $_POST['rwl_page'] ) ) {
-				$rwl_page = sanitize_title_with_dashes( wp_unslash( $_POST['rwl_page'] ) );
+			$page_raw = null;
+			if ( isset( $_POST['aio_login_page'] ) ) {
+				$page_raw = wp_unslash( $_POST['aio_login_page'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			} elseif ( isset( $_POST['rwl_page'] ) ) {
+				$page_raw = wp_unslash( $_POST['rwl_page'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			}
+			if ( null !== $page_raw ) {
+				$rwl_page = sanitize_title_with_dashes( $page_raw );
 				if ( ! str_contains( $rwl_page, 'wp-login' ) && ! in_array( $rwl_page, $this->forbidden_slugs(), true ) ) {
-					update_site_option( 'rwl_page', $rwl_page );
+					$this->update_login_page_site_option( $rwl_page );
 				}
 			}
 		}
@@ -281,8 +397,8 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			);
 
 			add_settings_field(
-				'rwl-page',
-				'<label for="rwl-page">' . __( 'Login URL', 'change-wp-admin-login' ) . '</label>',
+				'aio-login-page',
+				'<label for="aio-login-page-input">' . __( 'Login URL', 'change-wp-admin-login' ) . '</label>',
 				array( $this, 'rwl_page_input' ),
 				'permalink',
 				'change-wp-admin-login-section'
@@ -290,7 +406,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 
 			// Add redirect field.
 			add_settings_field(
-				'rwl_redirect_field',
+				'aio_login_redirect_field',
 				__( 'Redirect URL', 'change-wp-admin-login' ),
 				array( $this, 'rwl_redirect_func' ),
 				'permalink',
@@ -298,15 +414,15 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			);
 
 			add_settings_field(
-				'rwl-page',
-				'<label for="rwl-page">' . __( 'Login URL', 'change-wp-admin-login' ) . '</label>',
+				'aio-login-page',
+				'<label for="aio-login-page-input">' . __( 'Login URL', 'change-wp-admin-login' ) . '</label>',
 				array( $this, 'rwl_page_input' ),
 				'page=aio-login&tab=general',
 				'aio_login__cwpal_sections'
 			);
 
 			add_settings_field(
-				'rwl_redirect_field',
+				'aio_login_redirect_field',
 				__( 'Redirect URL', 'change-wp-admin-login' ),
 				array( $this, 'rwl_redirect_func' ),
 				'page=aio-login&tab=general',
@@ -315,7 +431,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 
 			register_setting(
 				'permalink',
-				'rwl_page_input',
+				'aio_login_page_input',
 				array(
 					'type'              => 'string',
 					'sanitize_callback' => array( $this, 'sanitize_page_input' ),
@@ -323,7 +439,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			);
 			register_setting(
 				'permalink',
-				'rwl_redirect_field',
+				'aio_login_redirect_field',
 				array(
 					'type'              => 'string',
 					'sanitize_callback' => array( $this, 'sanitize_redirect_field' ),
@@ -340,7 +456,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			);
 			register_setting(
 				'aio_login__cwpal_settings',
-				'rwl_page_input',
+				'aio_login_page_input',
 				array(
 					'type'              => 'string',
 					'sanitize_callback' => array( $this, 'sanitize_page_input' ),
@@ -348,7 +464,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			);
 			register_setting(
 				'aio_login__cwpal_settings',
-				'rwl_redirect_field',
+				'aio_login_redirect_field',
 				array(
 					'type'              => 'string',
 					'sanitize_callback' => array( $this, 'sanitize_redirect_field' ),
@@ -356,7 +472,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			);
 			register_setting(
 				'aio_login__cwpal_settings',
-				'rwl_page',
+				'aio_login_page',
 				array(
 					'type'              => 'string',
 					'sanitize_callback' => array( $this, 'sanitize_page_url' ),
@@ -364,29 +480,43 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			);
 
 			if ( current_user_can( 'manage_options' ) && isset( $_POST['_wpnonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), 'update-permalink' ) ) {
-				if ( isset( $_POST['permalink_structure'] ) && isset( $_POST['rwl_redirect_field'] ) ) {
-					$short_domain = sanitize_title_with_dashes( wp_unslash( $_POST['rwl_redirect_field'] ) );
-					update_option( 'rwl_redirect_field', $short_domain );
-				}
+				if ( isset( $_POST['permalink_structure'] ) ) {
+					$redirect_raw = null;
+					if ( isset( $_POST['aio_login_redirect_field'] ) ) {
+						$redirect_raw = wp_unslash( $_POST['aio_login_redirect_field'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+					} elseif ( isset( $_POST['rwl_redirect_field'] ) ) {
+						$redirect_raw = wp_unslash( $_POST['rwl_redirect_field'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+					}
+					if ( null !== $redirect_raw ) {
+						$this->update_redirect_field_option( sanitize_title_with_dashes( $redirect_raw ) );
+					}
 
-				if ( isset( $_POST['permalink_structure'] ) && isset( $_POST['rwl_page'] ) ) {
-					$rwl_page = sanitize_title_with_dashes( wp_unslash( $_POST['rwl_page'] ) );
-					if ( ! str_contains( $rwl_page, 'wp-login' ) && ! in_array( $rwl_page, $this->forbidden_slugs(), true ) ) {
-						if ( is_multisite() && get_site_option( 'rwl_page', 'login' ) === $rwl_page ) {
-							delete_option( 'rwl_page' );
-						} else {
-							update_option( 'rwl_page', $rwl_page );
+					$page_raw = null;
+					if ( isset( $_POST['aio_login_page'] ) ) {
+						$page_raw = wp_unslash( $_POST['aio_login_page'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+					} elseif ( isset( $_POST['rwl_page'] ) ) {
+						$page_raw = wp_unslash( $_POST['rwl_page'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+					}
+					if ( null !== $page_raw ) {
+						$rwl_page = sanitize_title_with_dashes( $page_raw );
+						if ( ! str_contains( $rwl_page, 'wp-login' ) && ! in_array( $rwl_page, $this->forbidden_slugs(), true ) ) {
+							if ( is_multisite() && $this->get_login_page_site_option( 'login' ) === $rwl_page ) {
+								$this->delete_login_page_option();
+							} else {
+								$this->update_login_page_option( $rwl_page );
+							}
 						}
 					}
 				}
 
-				if ( get_option( 'rwl_redirect' ) ) {
+				if ( get_option( 'aio_login_redirect' ) || get_option( 'rwl_redirect' ) ) {
+					delete_option( 'aio_login_redirect' );
 					delete_option( 'rwl_redirect' );
 
 					if ( is_multisite() && is_super_admin() && is_plugin_active_for_network( $this->basename() ) ) {
-						$redirect = network_admin_url( 'settings.php#rwl-page-input' );
+						$redirect = network_admin_url( 'settings.php#aio-login-page-input' );
 					} else {
-						$redirect = admin_url( 'options-permalink.php#rwl-page-input' );
+						$redirect = admin_url( 'options-permalink.php#aio-login-page-input' );
 					}
 
 					wp_safe_redirect( $redirect );
@@ -406,7 +536,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		public function sanitize_page_url( $fields ) {
 			$rwl_page = sanitize_title_with_dashes( wp_unslash( $fields ) );
 			if ( ! str_contains( $rwl_page, 'wp-login' ) && ! in_array( $rwl_page, $this->forbidden_slugs(), true ) ) {
-				if ( is_multisite() && get_site_option( 'rwl_page', 'login' ) === $rwl_page ) {
+				if ( is_multisite() && $this->get_login_page_site_option( 'login' ) === $rwl_page ) {
 					return '';
 				}
 				return $rwl_page;
@@ -459,7 +589,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 					. sprintf(
 						// translators: %1$s: network settings url.
 						wp_kses_post( __( 'To set a networkwide default, go to %1$s.', 'change-wp-admin-login' ) ),
-						'<a href="' . network_admin_url( 'settings.php#rwl-page-input' ) . '">' . __( 'Network Settings', 'change-wp-admin-login' ) . '</a>'
+						'<a href="' . network_admin_url( 'settings.php#aio-login-page-input' ) . '">' . __( 'Network Settings', 'change-wp-admin-login' ) . '</a>'
 					)
 				. '</p>';
 			}
@@ -491,8 +621,8 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		 * RWL redirect func.
 		 */
 		public function rwl_redirect_func() {
-			$value = get_option( 'rwl_redirect_field' );
-			echo '<code>' . esc_url( trailingslashit( home_url() ) ) . '</code> <input type="text" value="' . esc_attr( $value ) . '" name="rwl_redirect_field" id="rwl_redirect_field" class="regular-text" /> <code>/</code>';
+			$value = $this->get_redirect_field_option();
+			echo '<code>' . esc_url( trailingslashit( home_url() ) ) . '</code> <input type="text" value="' . esc_attr( $value ) . '" name="aio_login_redirect_field" id="aio_login_redirect_field" class="regular-text" /> <code>/</code>';
 			echo '<p class="description">
 				<strong>'
 					. esc_html__( 'Specify URL where attempts to access wp-login or wp-admin should be redirected to. If custom URL is set above, By default, this will redirect to your site\'s Home page unless you set it to something else.', 'change-wp-admin-login' )
@@ -505,9 +635,9 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		 */
 		public function rwl_page_input() {
 			if ( get_option( 'permalink_structure' ) ) {
-				echo '<code>' . esc_url( trailingslashit( home_url() ) ) . '</code> <input id="rwl-page-input" type="text" name="rwl_page" value="' . esc_attr( $this->new_login_slug() ) . '">' . ( $this->use_trailing_slashes() ? ' <code>/</code>' : '' );
+				echo '<code>' . esc_url( trailingslashit( home_url() ) ) . '</code> <input id="aio-login-page-input" type="text" name="aio_login_page" value="' . esc_attr( $this->new_login_slug() ) . '">' . ( $this->use_trailing_slashes() ? ' <code>/</code>' : '' );
 			} else {
-				echo '<code>' . esc_url( trailingslashit( home_url() ) ) . '?</code> <input id="rwl-page-input" type="text" name="rwl_page" value="' . esc_attr( $this->new_login_slug() ) . '">';
+				echo '<code>' . esc_url( trailingslashit( home_url() ) ) . '?</code> <input id="aio-login-page-input" type="text" name="aio_login_page" value="' . esc_attr( $this->new_login_slug() ) . '">';
 			}
 
 			echo '<p class="description">
@@ -655,10 +785,10 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			}
 
 			if ( is_admin() && ! is_user_logged_in() && ! defined( 'DOING_AJAX' ) ) {
-				if ( 'false' === get_option( 'rwl_redirect_field' ) ) {
+				if ( 'false' === $this->get_redirect_field_option() ) {
 					wp_safe_redirect( '/' );
 				} else {
-					wp_safe_redirect( '/' . get_option( 'rwl_redirect_field' ) );
+					wp_safe_redirect( '/' . $this->get_redirect_field_option() );
 				}
 				die;
 			}
@@ -814,7 +944,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 			}
 
 			if ( ! is_user_logged_in() ) {
-				$redirect_url = get_option( 'rwl_redirect_field' );
+				$redirect_url = $this->get_redirect_field_option();
 				if ( empty( $redirect_url ) || false === $redirect_url ) {
 					$redirect_url = '';
 				}
@@ -968,7 +1098,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		public function get_settings() {
 			$settings = array(
 				'login_url'    => $this->new_login_slug(),
-				'redirect_url' => get_option( 'rwl_redirect_field', '' ),
+				'redirect_url' => $this->get_redirect_field_option( '' ),
 				'enabled'      => $this->is_cwpal_enabled(),
 				'nonce'        => wp_create_nonce( 'change-wp-admin-login' ),
 			);
@@ -990,8 +1120,8 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 				if ( isset( $params['enabled'] ) && true === $params['enabled'] ) {
 					$enable = 'on';
 
-					update_option( 'rwl_page', sanitize_title_with_dashes( wp_unslash( $login_url ) ) );
-					update_option( 'rwl_redirect_field', sanitize_title_with_dashes( wp_unslash( $redirect_url ) ) );
+					$this->update_login_page_option( sanitize_title_with_dashes( wp_unslash( $login_url ) ) );
+					$this->update_redirect_field_option( sanitize_title_with_dashes( wp_unslash( $redirect_url ) ) );
 				}
 
 				update_option( 'aio_login__cwpal_enable', $enable );

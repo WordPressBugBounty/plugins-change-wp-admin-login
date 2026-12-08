@@ -100,9 +100,9 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 			if ( ! empty( $captcha['provider'] ) && 'recaptcha' === $captcha['provider'] ) {
 				$version = $captcha['version'] ?? 'v2';
 				if ( 'v3' === $version ) {
-					wp_enqueue_script( 'google-recaptcha', 'https://www.google.com/recaptcha/api.js?render=' . rawurlencode( $captcha['site_key'] ), array(), null, true ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
+					wp_enqueue_script( 'aio-login-g-recaptcha', 'https://www.google.com/recaptcha/api.js?render=' . rawurlencode( $captcha['site_key'] ), array(), null, true ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
 				} else {
-					wp_enqueue_script( 'google-recaptcha', 'https://www.google.com/recaptcha/api.js', array(), null, true ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
+					wp_enqueue_script( 'aio-login-g-recaptcha', 'https://www.google.com/recaptcha/api.js', array(), null, true ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
 				}
 			}
 
@@ -572,6 +572,14 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 			}
 
 			$channel = isset( $payload['channel'] ) ? sanitize_key( (string) $payload['channel'] ) : 'email';
+
+			if ( OTP_Lockout::is_security_controls_ip_blocked() ) {
+				wp_die(
+					esc_html( OTP_Lockout::get_security_controls_block_message() ),
+					esc_html__( 'Access denied', 'change-wp-admin-login' ),
+					array( 'response' => 403 )
+				);
+			}
 
 			wp_clear_auth_cookie();
 			wp_set_current_user( $user->ID, $user->user_login );

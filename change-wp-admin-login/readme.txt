@@ -2,9 +2,9 @@
 Contributors: wpexpertsio
 Tags: login url, login security, custom login, 2fa, recaptcha
 Requires at least: 6.2
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.5.3
+Stable tag: 2.5.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -46,7 +46,7 @@ Protect your WordPress login page from spam and bots. Add Google reCAPTCHA v2 or
 Control where users are redirected after login and logout with all-users redirection rules. Per-user / per-role matching and rule Order priority are available in AIO Login Pro.
 
 * **Login Page Customizer** 
-Transform your WordPress login page with live preview customization. Change logos, colors, backgrounds, layouts, and choose Inherit or free Google Fonts (Roboto, Open Sans) without coding.
+Transform your WordPress login page with live preview customization. Change logos, colors, backgrounds, and layouts without coding. Google Fonts selection is available in AIO Login Pro.
 
 * **User Enumeration Protection**
 Block attackers from discovering WordPress usernames through author or query string requests. This prevents exposure of valid usernames and strengthens login security against brute-force attacks.
@@ -89,8 +89,8 @@ Connect with Zapier, Make, n8n, or custom APIs. Send security events to HTTPS en
 * **Login Templates**
 Choose from professionally designed login page templates. Apply modern, minimalist, or professional designs instantly.
 
-* **Full Google Fonts Catalog (Pro)**
-Unlock the full Google Fonts catalog (1,900+ families) beyond Free's Inherit, Roboto, and Open Sans options. Apply any catalog font across login form text.
+* **Google Fonts Catalog (Pro)**
+Choose from the full Google Fonts catalog (1,900+ families) and apply any catalog font across login form text.
 
 * **WooCommerce Login Integration**
 Enable social login and passwordless Login Links on WooCommerce account and checkout pages. Support Google, Facebook, Apple, Discord, Microsoft, and LINE.
@@ -160,7 +160,7 @@ Change your login URL, block unwanted users and IP addresses, and restrict login
 Limit failed login attempts and help prevent automated login attacks.
 
 * **Login Page Customization**
-Customize your WordPress login page with templates, logos, backgrounds, colors, and fonts.
+Customize your WordPress login page with templates, logos, backgrounds, and colors. Google Fonts are available in AIO Login Pro.
 
 * **Bot Protection**
 Integrate Google reCAPTCHA or hCaptcha to help protect your login page against bots and automated attacks.
@@ -228,9 +228,9 @@ Privacy Policy: [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypo
 
 Terms of Service: [Cloudflare Terms of Service](https://www.cloudflare.com/website-terms/)
 
-* **Google Fonts**
+* **Google Fonts** (Pro plugin only)
 
-Provides additional fonts for login page customization. When fonts load from Google’s servers, the visitor’s browser may share technical information, such as their IP address.
+Provides additional fonts for login page customization when Google Fonts is enabled in AIO Login Pro. When fonts load from Google’s servers, the visitor’s browser may share technical information, such as their IP address.
 
 Service: [Google Fonts](https://fonts.google.com/)
 
@@ -395,7 +395,13 @@ Visit the [All In One Login website](https://aiologin.com/?utm_source=wordpress.
 12. Email-Based Two-Factor Authentication (2FA)
 
 == Changelog ==
-= 2.5.3 – Nov 30, 2026 =
+= 2.5.4 – Dec 7, 2026 =
+* Compliance: Removed Free Customizer Google Fonts / trialware font locking; typography is Pro-only (AIOL-832).
+* Compliance: Renamed unprefixed rwl_* login URL options to aio_login_* with migration and legacy fallback.
+* Fix: Passwordless OTP now enqueues reCAPTCHA with the prefixed aio-login-g-recaptcha script handle.
+* Compatibility: Tested and verified compatibility with WordPress 7.2.
+
+= 2.5.3 – Nov 25, 2026 =
 * Security: Fixed secret login URL disclosure via password-protected post forms (action=postpass).
 * Security: Prevented secret login URL leak through postpass redirect Location headers.
 * Fix: Email OTP now shows an error for unregistered emails instead of opening the code screen.
