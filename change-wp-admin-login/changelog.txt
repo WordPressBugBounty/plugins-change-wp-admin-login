@@ -1,0 +1,195 @@
+# Changelog
+
+All notable changes to this plugin are documented in this file.
+
+= 2.6.0 – Dec 30, 2026 =
+* New: Updated layout and sidebar navigation bar to improve the overall admin UI.
+* Fix: Resolved an issue where ManageWP was not working with All In One Login.
+* Security: Fixed a Sensitive Data Exposure vulnerability affecting All In One Login <= 2.5.3.
+= 2.5.4 – Dec 7, 2026 =
+* Compliance: Removed Free Customizer Google Fonts / trialware font locking; typography is Pro-only (AIOL-832).
+* Compliance: Renamed unprefixed rwl_* login URL options to aio_login_* with migration and legacy fallback.
+* Fix: Passwordless OTP now enqueues reCAPTCHA with the prefixed aio-login-g-recaptcha script handle.
+* Compatibility: Tested and verified compatibility with WordPress 7.2.
+
+= 2.5.3 – Nov 25, 2026 =
+* Security: Fixed secret login URL disclosure via password-protected post forms (action=postpass).
+* Security: Prevented secret login URL leak through postpass redirect Location headers.
+* Fix: Email OTP now shows an error for unregistered emails instead of opening the code screen.
+* Fix: Escaped filtered registration and lost-password link output on customized login templates.
+* Fix: Customizer login preview uses site_url() for subdirectory WordPress installs.
+* Fix: Omit network-managed reCAPTCHA secret keys from site-admin REST settings responses.
+
+= 2.5.2 – Nov 11, 2026 =
+* Improvement: Improved multisite REST API permission checks and access control.
+* Improvement: Improved plugin activation and database table creation reliability.
+* Improvement: Improved internationalization and translation compatibility.
+* Improvement: Added Roboto and Open Sans font options to the Customizer.
+* Fix: Prevented Email OTP from redirecting other already-verified browsers to the Enter Code screen.
+* Fix: Ensured logging out from one browser does not trigger 2FA verification in other browsers by implementing per-device remember tokens.
+* Fix: Preserved existing login sessions during plugin updates without requiring users to re-verify 2FA (legacy remember-token migration – AIOL-809).
+* Fix: Restricted non-admin users to viewing only OTP Receive Email and CC Email fields under Authentication Methods, hiding site-wide Email OTP settings.
+* Fix: Resolved an incorrect URL match in the Change WP Admin Login URL filter when the plugin folder name contains "wp-admin".
+* Fix: Fixed incorrect active sidebar navigation highlighting.
+* Fix: Removed the Pro-only Order field from Free redirect rule forms.
+* Fix: Fixed the plugin version displaying 2.5.1 instead of 2.5.2.
+* Fix: Fixed an undefined $input_id PHP warning in the Google Fonts Customizer control.
+* Fix: Resolved Customizer options becoming hidden when Change WP Login is enabled.
+* Compatibility: Verified compatibility with WordPress 7.1.4.
+
+= 2.5.1 – Oct 30, 2026 =
+* WordPress.org compliance and Plugin Check cleanup.
+* Harden 2FA settings REST, OTP anti-enumeration, and admin email localization.
+* Safer Free uninstall (no Pro option wipe); SSL verify on redirect URL checks.
+* Pair-guard notice dismiss persistence; network settings scripts extracted from HEREDOC.
+* Show AIO Login Customize panel under Appearance → Customize.
+* Login Redirection: Free keeps all-users rules; Order priority and per-user/per-role matching remain Pro.
+* Readme external services, Free/Pro IP docs, and packaging metadata updates.
+
+= 2.5.0 – Oct 26, 2026 =
+
+* NEW: Added WordPress Multisite support.
+* NEW: Added Email-Based Two-Factor Authentication (2FA) for enhanced login security.
+* NEW: Added IP Blacklisting and Whitelisting to block unwanted IP addresses and allow trusted IP addresses.
+* NEW: Added the Disable Common Usernames feature to prevent the use of weak and predictable WordPress usernames.
+* Security Fix: Fixed an unauthenticated account takeover vulnerability related to Email OTP login.
+* Improvement: Updated Freemius SDK to version 2.13.4.
+* Fix: Removed bundled jQuery to improve compatibility with WordPress core.
+* Fix: Fixed internationalization (i18n), text domain, and gettext issues.
+* Fix: Improved Customizer sanitization callbacks.
+* Fix: Removed HEREDOC usage.
+* Fix: Prevented direct loading of the WordPress core `template-loader.php` file.
+
+
+= 2.4.1 – Aug 18, 2026 =
+* Fix – Email OTP was enabled by default.
+* Fix – Fixed an unauthenticated account takeover vulnerability through Email OTP login in AIO Login 2.4.0.
+* Fix – Fixed the translation issue with the “Email me an OTP” text for multilingual websites.
+
+= 2.4.0 – June 23, 2026 =
+* NEW – Introduced Passwordless Authentication with support for Email OTP Login, SMS OTP Login, and Login Link (Magic Link).
+* NEW – Added Email OTP Login, enabling users to securely sign in using a one-time code sent to their email.
+* FIX – Resolved dashboard responsiveness issues.
+
+= 2.3.1 - June 12, 2026 =
+* New – Added an admin notice
+
+= 2.3.0 – June 08, 2026 =
+* NEW – Introduced Login Redirection, allowing users to create personalized login and logout redirection rules.
+* FIX – Resolved a CSS issue affecting the WordPress login page.
+* FIX – Resolved a PHP warning related to the Template Grid customization control when rendering login customization templates.
+
+= 2.2.0 – May 01, 2026 = 
+* New – Introduced Real-Time Customizer for login form customization.
+* Tweak – Added the Pro screen of Discord and GitHub in Social Login.
+* Tweak – Added tooltip content for all plugin features. 
+* Tweak – Added 2FA tab in plugin navigation.  
+* Tweak –  Added backward compatibility for the old Customizer.  
+* Tweak – Added Notifications sub-tab in Activity Logs.  
+
+
+= 2.1.1 – Jan 21, 2026 = 
+* Tweak – Added new tab of Integration and WooCommerce integration pro screen.
+* Tweak – Added the hCaptcha Pro screen in the Captcha tab.
+
+= 2.1.0 – Oct 15, 2025 =
+* New – Added User Enumeration Feature 
+* Tweak – Added pro screen of User Enumeration logs in Activity logs 
+
+= 2.0.10 - Oct 06, 2025 =
+* Tweak - Separated Social Login in navigation and added Pro banner.
+* Improvement - Revamped Google reCAPTCHA and restructured it into a multi-step format.
+
+= 2.0.9 - Aug 26, 2025 =
+* Security – Enhanced login protection to better defend against repeated failed login attempts and brute-force attacks.
+
+= 2.0.8 May 21, 2025 =
+* Updated feedback SDK to latest version.
+
+= 2.0.7 Apr 21, 2025 =
+* Fixed translation notice.
+* Tested compatibility with latest WordPress (Version 6.8)
+
+= 2.0.6 Mar 13, 2025 =
+* Updated readme with a new feature.
+
+= 2.0.3 Dec 02, 2024 =
+* Updated backend with VueJS to improve UX
+
+= 2.0.2 Nov 21, 2024 =
+* Tested compatibility with latest WordPress (Version 6.7)
+* Updated - Feedback SDK to latest Version
+
+= 2.0.1 =
+* New - Added multisite compatibility
+* New - Added button to clear all failed & lockout logs
+* Fix - Resolved php error for older versions
+
+= 2.0.0 =
+* Fixed - Forgot password link breaking.
+* New - Improved the UI.
+* New - Added new Dashboard
+* New - Added Limit login Attempts feature
+* New - Added activity logs for failed login attempts
+* New - Added activity logs for lockout users
+* New - Added Google reCAPTCHA functionality
+* New - Added login page customization options
+
+= 1.1.8 =
+* Fixed: compatibility issues with WPForms, WordFence
+
+= 1.1.7 =
+* Fixed: Redirection to wp-admin when trying to access admin pages directly.
+
+= 1.1.6 =
+* Fixed: The recent commit has been reverted to address conflicts in various cases
+
+= 1.1.5 =
+* Fixed: Resolved the issue undefined is_user_logged_in() function error in certain cases.
+
+= 1.1.4 =
+* Fixed: Redirection to wp-admin when trying to access admin pages directly.
+
+= 1.1.3 =
+* Handover plugin
+
+= 1.1.2 =
+* More Fixes for php8 warnings
+
+= 1.1.1 =
+* Fix php8 warnings
+
+= 1.1.0 =
+* Update WordPress API settings
+
+= 1.0.9 =
+* fix security issue
+
+= 1.0.8 =
+* fix security issue
+
+= 1.0.7 =
+* fix missing register_setting on the add_settings_field
+
+= 1.0.6 =
+* fix suppressed warning
+
+= 1.0.5 =
+* add site URL before the new redirect input field
+
+= 1.0.4 =
+* Add redirect custom field.
+* Better instructions in how to use the redirect field
+
+= 1.0.3 =
+* Add redirect custom field.
+* When someone tries to access the wp-login.php page or the wp-admin directory while not logged in will be redirected to the page you defined on the redirect custom field.
+
+= 1.0.2 =
+* Add translations
+
+= 1.0.1 =
+* Add automatic redirect for when someone tries to access the wp-login.php page or the wp-admin directory while not logged in will be redirected to the website homepage.
+
+= 1.0.0 =
+* Initial version.

@@ -4,10 +4,10 @@
  * Plugin URI: https://aiologin.com/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=website&utm_content=plugins-page_visit-plugin-site
  * Author: AIO Login
  * Author URI: https://aiologin.com/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=website&utm_content=plugins-page_author-link
- * Description: AIO Login secures and customizes your WordPress login page with a custom login URL, email OTP, 2FA, reCAPTCHA, and more.
+ * Description: A WordPress login security plugin with 2FA, login attempt limits, lockouts, CAPTCHA, social login, and custom login pages and URLs.
  * Requires at least: 6.2
  * Requires PHP: 7.4
- * Version: 2.5.4
+ * Version: 2.6.0
  * Text Domain: change-wp-admin-login
  * Domain Path: /languages
  * License: GPLv2 or later

@@ -712,23 +712,54 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		}
 
 		/**
+		 * Whether the current request is a ManageWP Worker master request.
+		 *
+		 * Worker POSTs the site URL with an `MWP-Action` header (handled on `init`).
+		 * Never block / redirect these — a false positive here shows as a red status
+		 * in the ManageWP dashboard with no error message.
+		 *
+		 * @return bool
+		 */
+		private function is_managewp_worker_request() {
+			return ! empty( $_SERVER['HTTP_MWP_ACTION'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- presence-only check.
+		}
+
+		/**
+		 * Basename of the current request path (no query string).
+		 *
+		 * @param string $request_url Raw REQUEST_URI.
+		 * @return string
+		 */
+		private function request_path_basename( $request_url ) {
+			$path = (string) ( wp_parse_url( rawurldecode( (string) $request_url ), PHP_URL_PATH ) ?? '' );
+			return basename( untrailingslashit( $path ) );
+		}
+
+		/**
 		 * Plugins loaded.
 		 */
 		public function plugins_loaded() {
 
 			global $pagenow;
+
+			// ManageWP Worker authenticates via headers — do not rewrite/die its requests.
+			if ( $this->is_managewp_worker_request() ) {
+				return;
+			}
+
 			if ( isset( $_SERVER['REQUEST_URI'] ) ) {
 				$request_url = sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) );
+				$req_base    = $this->request_path_basename( $request_url );
 
-				if ( ! is_multisite() && ( str_contains( rawurldecode( $request_url ), 'wp-signup' ) || str_contains( rawurldecode( $request_url ), 'wp-activate' ) ) ) {
-
+				// Match real core scripts only — NEVER raw str_contains() on the full URI.
+				// Example false positive: ".../_mwp-activate-pro.php" contains "wp-activate".
+				if ( ! is_multisite() && in_array( $req_base, array( 'wp-signup.php', 'wp-activate.php', 'wp-signup', 'wp-activate' ), true ) ) {
 					wp_die( esc_attr__( 'This feature is not enabled.', 'change-wp-admin-login' ) );
-
 				}
 
 				$request = wp_parse_url( rawurldecode( $request_url ) );
 
-				if ( ( str_contains( rawurldecode( $request_url ), 'wp-login.php' ) || ( isset( $request['path'] ) && untrailingslashit( $request['path'] ) === site_url( 'wp-login', 'relative' ) ) ) && ! is_admin() ) {
+				if ( ( 'wp-login.php' === $req_base || ( isset( $request['path'] ) && untrailingslashit( $request['path'] ) === site_url( 'wp-login', 'relative' ) ) ) && ! is_admin() ) {
 
 					// AIOL-813: let core handle password-form POSTs on the real wp-login.php.
 					// Do not rewrite URI, set $pagenow, or re-require wp-login.php (that causes a blank page).
@@ -753,7 +784,7 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 					// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 					$pagenow = 'wp-login.php';
 
-				} elseif ( ( str_contains( rawurldecode( $request_url ), 'wp-register.php' ) || ( isset( $request['path'] ) && untrailingslashit( $request['path'] ) === site_url( 'wp-register', 'relative' ) ) ) && ! is_admin() ) {
+				} elseif ( ( 'wp-register.php' === $req_base || ( isset( $request['path'] ) && untrailingslashit( $request['path'] ) === site_url( 'wp-register', 'relative' ) ) ) && ! is_admin() ) {
 
 					$this->wp_login_php = true;
 
@@ -771,6 +802,9 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 		public function wp_loaded() {
 			global $pagenow;
 
+			if ( $this->is_managewp_worker_request() ) {
+				return;
+			}
 			// AIOL-813: postpass POSTs are already executing real wp-login.php — do not redirect/404/re-require.
 			if ( $this->request_is_postpass_post() ) {
 				return;
@@ -879,7 +913,65 @@ if ( ! class_exists( 'AIO_Login\\Change_WP_Admin_Login\\Change_WP_Admin_Login' )
 				return home_url( '/' );
 			}
 
+			// AIOL-827: for logged-out visitors outside the plugin's own login flow, never rewrite
+			// a wp-login.php Location into the secret slug. Visitor-supplied redirect_to on scripts
+			// like wp-comments-post.php would otherwise leak new_login_url() in the Location header.
+			if ( $this->should_mask_logged_out_login_redirect( $location ) ) {
+				return $this->get_logged_out_redirect_url();
+			}
+
 			return $this->filter_wp_login_php( $location );
+		}
+
+		/**
+		 * Whether a wp_redirect Location targeting wp-login.php must be masked for a logged-out visitor.
+		 *
+		 * AIOL-827: applies on every script (not only /wp-admin/), so comment (and similar) redirects
+		 * cannot disclose the custom login slug. Allows the plugin's own login page (logout, etc.).
+		 *
+		 * @param string $location Redirect Location.
+		 * @return bool
+		 */
+		private function should_mask_logged_out_login_redirect( $location ) {
+			if ( ! function_exists( 'is_user_logged_in' ) || is_user_logged_in() ) {
+				return false;
+			}
+
+			if ( defined( 'DOING_AJAX' ) && DOING_AJAX ) {
+				return false;
+			}
+
+			// Own login flow (custom slug sets $pagenow to wp-login.php): logout / lostpassword redirects.
+			global $pagenow;
+			if ( isset( $pagenow ) && 'wp-login.php' === $pagenow ) {
+				return false;
+			}
+
+			if ( ! $this->url_points_to_wp_login( $location ) ) {
+				return false;
+			}
+
+			if ( $this->url_is_postpass_login( $location ) || $this->url_is_customizer_login_preview( $location ) ) {
+				return false;
+			}
+
+			return true;
+		}
+
+		/**
+		 * Safe redirect target for logged-out visitors instead of the secret login URL.
+		 *
+		 * AIOL-827: mirrors the /wp-admin/ masking branch — configured rwl_redirect_field, or home.
+		 *
+		 * @return string
+		 */
+		private function get_logged_out_redirect_url() {
+			$redirect_url = get_option( 'rwl_redirect_field' );
+			if ( empty( $redirect_url ) || false === $redirect_url || 'false' === $redirect_url ) {
+				return home_url( '/' );
+			}
+
+			return home_url( '/' . ltrim( (string) $redirect_url, '/' ) );
 		}
 
 		/**

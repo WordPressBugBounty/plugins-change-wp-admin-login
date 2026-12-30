@@ -69,10 +69,13 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 
 			$ip = Helper::get_ip();
 
-			if ( OTP_Lockout::is_security_controls_ip_blocked( $ip ) ) {
+			if ( Helper::is_ip_blocked( $ip ) ) {
 				return new \WP_Error(
 					'ip_blocked',
-					OTP_Lockout::get_security_controls_block_message()
+					Helper::get_ip_block_message( $ip ),
+					array(
+						'length' => OTP_Settings::get_otp_length( $channel ),
+					)
 				);
 			}
 
@@ -170,10 +173,13 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 			$channel    = $session['channel'];
 			$identifier = isset( $session['identifier'] ) ? (string) $session['identifier'] : '';
 
-			if ( OTP_Lockout::is_security_controls_ip_blocked( $ip ) ) {
+			if ( Helper::is_ip_blocked( $ip ) ) {
 				return new \WP_Error(
 					'ip_blocked',
-					OTP_Lockout::get_security_controls_block_message()
+					Helper::get_ip_block_message( $ip ),
+					array(
+						'length' => OTP_Settings::get_otp_length( $channel ),
+					)
 				);
 			}
 
@@ -266,10 +272,10 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 		public static function verify_challenge( $token, $otp ) {
 			$token = self::normalize_session_token( $token );
 			$ip    = Helper::get_ip();
-			if ( OTP_Lockout::is_security_controls_ip_blocked( $ip ) ) {
-				return new \WP_Error( 'ip_blocked', OTP_Lockout::get_security_controls_block_message() );
+			if ( Helper::is_ip_blocked( $ip ) ) {
+				return new \WP_Error( 'ip_blocked', Helper::get_ip_block_message( $ip ) );
 			}
-			if ( OTP_Lockout::is_ip_blocked( $ip ) || Helper::is_ip_blocked( $ip ) ) {
+			if ( OTP_Lockout::is_ip_blocked( $ip ) ) {
 				return new \WP_Error( 'ip_blocked', OTP_Lockout::get_blocked_message( $ip ) );
 			}
 
@@ -570,16 +576,28 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 				$username = sanitize_user( $username . wp_rand( 100, 999 ), true );
 			}
 
-			$user_id = wp_create_user( $username, wp_generate_password( 24, true, true ), $email );
+			$password = wp_generate_password( 24, true, true );
+			$role     = apply_filters( 'aio_login_otp_new_user_role', 'subscriber', $email );
+
+			// AIOL-825: Prefer WooCommerce customer creation so Login Link matches native WC registration.
+			if ( class_exists( 'WooCommerce' ) && function_exists( 'wc_create_new_customer' ) && 'customer' === $role ) {
+				$user_id = wc_create_new_customer( $email, $username, $password );
+			} else {
+				$user_id = wp_create_user( $username, $password, $email );
+				if ( ! is_wp_error( $user_id ) ) {
+					$wp_user = new \WP_User( $user_id );
+					$wp_user->set_role( $role );
+				}
+			}
+
 			if ( is_wp_error( $user_id ) ) {
 				return new \WP_Error( 'user_create_failed', __( 'Unable to create account. Please contact the administrator.', 'change-wp-admin-login' ) );
 			}
 
-			$role    = apply_filters( 'aio_login_otp_new_user_role', 'subscriber', $email );
-			$wp_user = new \WP_User( $user_id );
-			$wp_user->set_role( $role );
+			$user_id = (int) $user_id;
+			update_user_meta( $user_id, 'billing_email', $email );
 
-			return (int) $user_id;
+			return $user_id;
 		}
 
 		/**
@@ -643,18 +661,29 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 
 			$email    = 'sms_' . md5( $phone ) . '@otp.local';
 			$username = 'sms_' . substr( md5( $phone ), 0, 12 );
-			$user_id  = wp_create_user( $username, wp_generate_password( 24, true, true ), $email );
+			$password = wp_generate_password( 24, true, true );
+			$role     = apply_filters( 'aio_login_otp_new_user_role', 'subscriber', $phone );
+
+			// AIOL-825: Prefer WooCommerce customer creation when Magic Link/Woo assigns customer.
+			if ( class_exists( 'WooCommerce' ) && function_exists( 'wc_create_new_customer' ) && 'customer' === $role ) {
+				$user_id = wc_create_new_customer( $email, $username, $password );
+			} else {
+				$user_id = wp_create_user( $username, $password, $email );
+				if ( ! is_wp_error( $user_id ) ) {
+					$wp_user = new \WP_User( $user_id );
+					$wp_user->set_role( $role );
+				}
+			}
+
 			if ( is_wp_error( $user_id ) ) {
 				return new \WP_Error( 'user_create_failed', __( 'Unable to create account. Please contact the administrator.', 'change-wp-admin-login' ) );
 			}
 
+			$user_id = (int) $user_id;
 			update_user_meta( $user_id, 'aio_login_phone', $phone );
+			update_user_meta( $user_id, 'billing_email', $email );
 
-			$role    = apply_filters( 'aio_login_otp_new_user_role', 'subscriber', $phone );
-			$wp_user = new \WP_User( $user_id );
-			$wp_user->set_role( $role );
-
-			return (int) $user_id;
+			return $user_id;
 		}
 
 		/**
@@ -861,7 +890,14 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Service' ) ) {
 		public static function get_device_info() {
 			$ip       = Helper::get_ip();
 			$location = Helper::get_location( $ip );
-			$ua       = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+			$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+			// Truncate / normalize so attacker-controlled UAs cannot spam OTP notification bodies.
+			$ua = preg_replace( '/[\r\n]+/', ' ', (string) $ua );
+			$ua = is_string( $ua ) ? $ua : '';
+			$ua = function_exists( 'mb_substr' ) ? mb_substr( $ua, 0, 180 ) : substr( $ua, 0, 180 );
+			if ( '' === $ua ) {
+				$ua = __( 'Unknown', 'change-wp-admin-login' );
+			}
 
 			return sprintf(
 				/* translators: 1: IP address, 2: city name, 3: country name, 4: browser user agent */

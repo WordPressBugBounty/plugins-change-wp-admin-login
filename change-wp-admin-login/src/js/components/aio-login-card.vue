@@ -14,13 +14,15 @@
 			</div>
 		</div>
 		<div v-else class="aio-login__card-kpi">
-			<span class="aio-login__card-kpi__icon" aria-hidden="true"></span>
 			<div class="aio-login__card-kpi__top">
-				<h3 class="aio-login__card-kpi__title">{{ title }}</h3>
-				<aio-login-days-selector
-					:type="type"
-					v-on:update-days="updateDays"
-				></aio-login-days-selector>
+				<div class="aio-login__card-kpi__copy">
+					<h3 class="aio-login__card-kpi__title">{{ title }}</h3>
+					<aio-login-days-selector
+						:type="type"
+						v-on:update-days="updateDays"
+					></aio-login-days-selector>
+				</div>
+				<span class="aio-login__card-kpi__icon" aria-hidden="true"></span>
 			</div>
 			<p class="aio-login__card-kpi__count">{{ count }}</p>
 		</div>
@@ -117,7 +119,8 @@ export default {
 	display: flex;
 	flex-direction: column;
 	border-radius: 8px;
-	height: auto;
+	width: 100%;
+	height: 100%;
 	min-height: 163px;
 	position: relative;
 	padding: 24px 20px 20px !important;
@@ -142,9 +145,7 @@ export default {
 }
 
 .aio-login__card-kpi__icon {
-	position: absolute;
-	top: 0;
-	right: 0;
+	flex-shrink: 0;
 	width: 35px;
 	height: 35px;
 	background-repeat: no-repeat;
@@ -166,7 +167,15 @@ export default {
 }
 
 .aio-login__card-kpi__top {
-	padding-right: 48px;
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.aio-login__card-kpi__copy {
+	min-width: 0;
+	flex: 1;
 }
 
 .aio-login__card-kpi__title {
@@ -174,6 +183,7 @@ export default {
 	font-size: 18px;
 	font-weight: 600;
 	line-height: 1.2;
+	overflow-wrap: anywhere;
 }
 
 .aio-login__card-kpi__count {
@@ -219,15 +229,22 @@ export default {
 	background-image: url( "../../images/magic-wand-larg.png" ), url( "../../images/magic-wand-small.png" ), linear-gradient( 180deg, #00cc99 0%, #00b386 100% );
 	background-repeat: no-repeat;
 	background-position: top left, bottom right;
+	background-size: 64px auto, 80px auto, auto;
 	color: #fff;
+	min-height: 220px;
+	overflow: hidden;
 }
 
 .aio-login__card-content {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
 	text-align: center;
+	min-height: 0;
 }
 
 .aio-login__card-content__title {
-	margin-top: 28px;
+	margin-top: 20px;
 	margin-bottom: 10px;
 	font-size: 18px;
 	font-weight: 600;
@@ -236,7 +253,7 @@ export default {
 }
 
 .aio-login__card-content__description {
-	margin: 0 12px 18px;
+	margin: 0 8px 16px;
 	font-size: 14px;
 	font-weight: 400;
 	color: rgba(255, 255, 255, 0.92);
@@ -248,10 +265,15 @@ export default {
 }
 
 .aio-login__card-content__action {
-	margin: 0 0 20px;
+	margin: auto 0 8px;
+	position: relative;
+	z-index: 1;
 }
 
 .aio-login__card-content a {
+	display: inline-block;
+	max-width: 100%;
+	box-sizing: border-box;
 	color: #fff;
 	border: 1px solid #00A27A;
 	background: #EAC25A;

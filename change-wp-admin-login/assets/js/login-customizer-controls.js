@@ -551,6 +551,11 @@
 				var homePreviewUrl = cfg.homeUrl || (window.location.origin + '/');
 				var loginBaseUrl = cfg.loginPhpUrl || (window.location.origin + '/wp-login.php');
 				var launchForceLogin = !!cfg.forceLoginPreview;
+				// Prefer AIO Login admin; never let WP fall back to login preview on Customizer X.
+				var safeReturnUrl =
+					cfg.returnUrl ||
+					(wp.customize.settings && wp.customize.settings.url && wp.customize.settings.url['return']) ||
+					homePreviewUrl;
 
 				/**
 				 * True when preview is already on the login screen (wp-login.php, custom slug, or preview flag).
@@ -574,6 +579,33 @@
 						}
 					} catch (eLoginCheck) {}
 					return false;
+				};
+
+				/**
+				 * WP get_return_url() falls back to preview_url when return is empty — that is wp-login
+				 * during AIO Login Customize. Keep close / api.settings.url.return off the login screen.
+				 */
+				var ensureSafeCloseReturnUrl = function () {
+					try {
+						if (!safeReturnUrl || isLoginPreviewUrl(safeReturnUrl)) {
+							safeReturnUrl = homePreviewUrl;
+						}
+						if (wp.customize.settings && wp.customize.settings.url) {
+							var currentReturn = wp.customize.settings.url['return'] || '';
+							if (!currentReturn || isLoginPreviewUrl(currentReturn)) {
+								wp.customize.settings.url['return'] = safeReturnUrl;
+							} else {
+								safeReturnUrl = currentReturn;
+							}
+						}
+						var closeBtn = document.querySelector('.customize-controls-close');
+						if (closeBtn) {
+							var href = closeBtn.getAttribute('href') || '';
+							if (!href || isLoginPreviewUrl(href)) {
+								closeBtn.setAttribute('href', safeReturnUrl);
+							}
+						}
+					} catch (eSafeClose) {}
 				};
 
 				var captureHomeIfNeeded = function () {
@@ -616,6 +648,7 @@
 				/**
 				 * Strip AIO Login launch query args from customize.php so the address bar
 				 * looks like native Appearance → Customize when leaving the AIO panel.
+				 * Keep `return` intact — WP close uses it; deleting it falls back to login preview.
 				 */
 				var cleanAioLaunchParamsFromAdminUrl = function () {
 					try {
@@ -640,15 +673,17 @@
 							}
 						});
 
-						var ret = params.get('return');
-						if (ret && (ret.indexOf('page=aio-login') !== -1 || ret.indexOf('page%3Daio-login') !== -1)) {
-							params.delete('return');
-							changed = true;
-						}
-
+						// Never point customize.php ?url= at the login preview after leaving AIO panel.
 						var urlParam = params.get('url');
 						if (urlParam && isLoginPreviewUrl(decodeURIComponent(urlParam))) {
 							params.set('url', homePreviewUrl);
+							changed = true;
+						}
+
+						// Ensure return stays a safe non-login destination.
+						var ret = params.get('return');
+						if (!ret || isLoginPreviewUrl(decodeURIComponent(ret))) {
+							params.set('return', safeReturnUrl);
 							changed = true;
 						}
 
@@ -671,11 +706,14 @@
 					if (isLoginPreviewUrl(curUrl) && homePreviewUrl) {
 						wp.customize.previewer.previewUrl.set(homePreviewUrl);
 					}
+					ensureSafeCloseReturnUrl();
 					cleanAioLaunchParamsFromAdminUrl();
 					// WP may rewrite customize.php after previewUrl.set; strip AIO launch args again.
 					window.setTimeout(cleanAioLaunchParamsFromAdminUrl, 0);
 					window.setTimeout(cleanAioLaunchParamsFromAdminUrl, 150);
 				};
+
+				ensureSafeCloseReturnUrl();
 
 				if (shouldShowLoginPreview()) {
 					ensureLoginUrl();

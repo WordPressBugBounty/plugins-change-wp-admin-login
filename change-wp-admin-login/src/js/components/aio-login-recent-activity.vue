@@ -40,7 +40,7 @@
 							</td>
 						</tr>
 						<tr v-else>
-							<td :colspan="lockout_headers.length">{{ $t('No lockouts found') }}</td>
+							<td class="aio-login__table-empty" :colspan="lockout_headers.length">{{ $t('No lockouts found') }}</td>
 						</tr>
 					</table>
 				</div>
@@ -62,7 +62,7 @@
 						</tr>
 
 						<tr v-else>
-							<td :colspan="failed_login_headers.length">{{ $t('No failed logins found') }}</td>
+							<td class="aio-login__table-empty" :colspan="failed_login_headers.length">{{ $t('No failed logins found') }}</td>
 						</tr>
 					</table>
 				</div>
@@ -281,6 +281,16 @@ export default {
 	border-bottom: 1px solid #EBE8EB;
 	padding: 15px 30px;
 	text-align: left;
+}
+
+.aio-login__table:has(td.aio-login__table-empty) {
+	min-width: 0;
+	width: 100%;
+	table-layout: fixed;
+}
+
+.aio-login__table td.aio-login__table-empty {
+	text-align: center;
 }
 
 .aio-login__table tr:last-child td {

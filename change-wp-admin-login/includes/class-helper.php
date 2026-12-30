@@ -347,17 +347,30 @@ if (!class_exists('AIO_Login\\Helper\\Helper')) {
 		}
 
 		/**
-		 * Check if user IP is blocked
+		 * Check if user IP is blocked (Ban/Whitelist and/or LLA lockout).
 		 *
 		 * @param string $ip IP.
 		 *
-		 * @return array|false
+		 * @return array|false Truthy array when blocked; false when allowed.
 		 */
 		public static function is_ip_blocked($ip = '')
 		{
 			if (empty($ip)) {
 				$ip = self::get_ip();
 			}
+
+			// Security → Block IP Address (Ban / Whitelist). Applies to all login methods.
+			if ( class_exists( '\AIO_Login\Login_Controller\Security_Controls' ) ) {
+				$controls = \AIO_Login\Login_Controller\Security_Controls::get_instance();
+				if ( $controls->is_ip_blocked( $ip ) ) {
+					return array(
+						'ip_address' => $ip,
+						'time'       => time(),
+						'source'     => 'ban_whitelist',
+					);
+				}
+			}
+
 			$blocked_ip = Failed_Logins::is_user_blocked($ip);
 
 			// Lockout enforcement is Pro LLA only (Guideline 5).
@@ -371,6 +384,27 @@ if (!class_exists('AIO_Login\\Helper\\Helper')) {
 			}
 
 			return false;
+		}
+
+		/**
+		 * User-facing message when {@see is_ip_blocked()} is truthy.
+		 *
+		 * @param string $ip IP.
+		 * @return string
+		 */
+		public static function get_ip_block_message( $ip = '' ) {
+			if ( empty( $ip ) ) {
+				$ip = self::get_ip();
+			}
+
+			if ( class_exists( '\AIO_Login\Login_Controller\Security_Controls' ) ) {
+				$controls = \AIO_Login\Login_Controller\Security_Controls::get_instance();
+				if ( $controls->is_ip_blocked( $ip ) ) {
+					return $controls->get_block_message();
+				}
+			}
+
+			return __( 'Your IP Address is blocked', 'change-wp-admin-login' );
 		}
 
 		/**

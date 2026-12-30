@@ -112,7 +112,7 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 			if ( '' === $utm_content ) {
 				$utm_content = 'dashboard_get-pro-card';
 			}
-			return 'https://aiologin.com/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=' . rawurlencode( $utm_content );
+			return 'https://aiologin.com/pricing/?utm_source=plugin&utm_medium=in-plugin&utm_campaign=upgrade&utm_content=' . rawurlencode( $utm_content );
 		}
 
 		/**
@@ -256,6 +256,7 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 				'admin_url' => $this->get_plugin_admin_url(),
 				'get_pro_page_url' => $this->get_pro_admin_page_url(),
 				'get_pro_pricing_url' => $this->get_pro_pricing_url(),
+				'nav_upgrade_url' => $this->get_pro_pricing_url( 'nav_upgrade-now' ),
 				'login_customizer_url' => $login_customizer_url,
 				'nonce' => wp_create_nonce('wp_rest'),
 				'admin_nonce' => wp_create_nonce('aio_login_admin'),
@@ -349,7 +350,14 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 					display: flex;
 					flex-direction: column;
 				}
-				/* Visual only — Dashboard stays first in $submenu so parent click lands there. */
+				/*
+				 * Hide Dashboard from the WP submenu. It stays registered first in
+				 * $submenu so the top-level "AIO Login" item still opens Dashboard.
+				 */
+				#adminmenu #toplevel_page_aio-login .wp-submenu li:has(> a[href*="page=aio-login"]:not([href*="page=aio-login-"]):not([href*="tab="]):not([href*="customize.php"])) {
+					display: none !important;
+				}
+				/* Visual only — Customize appears first among visible items. */
 				#adminmenu #toplevel_page_aio-login .wp-submenu li:has(> a[href*="customize.php"]) {
 					order: -1;
 				}
@@ -538,7 +546,9 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 				return;
 			}
 
-			// Dashboard keeps parent slug so top-level AIO Login still lands here.
+			// Keep Dashboard registered (hidden in CSS) so top-level "AIO Login" opens it.
+			// Visible WP submenu (AIOL-826 / Figma): Customize, Get Pro (Free only).
+			// Feature navigation lives in the plugin sidebar.
 			add_submenu_page(
 				'aio-login',
 				__('Dashboard', 'change-wp-admin-login'),
@@ -548,28 +558,21 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 				array($this, 'admin_page')
 			);
 
-			$tabs = $this->settings_tabs;
+			$this->register_login_customize_submenu( $cap );
 
-			foreach ($tabs as $tab) {
-				if ('dashboard' === $tab['slug']) {
-					continue;
-				}
-
-				$submenu_slug = $for_network
-					? network_admin_url( 'admin.php?page=aio-login&tab=' . $tab['slug'] )
-					: 'admin.php?page=aio-login&tab=' . $tab['slug'];
+			if ( $this->should_show_get_pro_tab() ) {
+				$getpro_slug = $for_network
+					? network_admin_url( 'admin.php?page=aio-login&tab=getpro' )
+					: 'admin.php?page=aio-login&tab=getpro';
 
 				add_submenu_page(
 					'aio-login',
-					$tab['title'],
-					$tab['title'],
+					__( 'Get Pro', 'change-wp-admin-login' ),
+					__( 'Get Pro', 'change-wp-admin-login' ),
 					$cap,
-					$submenu_slug
+					$getpro_slug
 				);
 			}
-
-			// After app tabs in $submenu (Dashboard stays first for parent href); CSS shows Customize on top.
-			$this->register_login_customize_submenu( $cap );
 		}
 
 		/**
@@ -622,6 +625,7 @@ if (!class_exists('AIO_Login\Admin\Admin')) {
 			// Include preview flag in the path so CWPAL site_url rewrite keeps real wp-login.php (AIOL-806).
 			$preview_url = site_url( 'wp-login.php?aio_login_customizer_preview=1', 'login' );
 
+			// Customizer X must never fall back to preview_url (wp-login). Keep return on AIO Login admin.
 			$return_after_close = admin_url( 'admin.php?page=aio-login' );
 
 			// Nested `autofocus` so customize.php receives $_REQUEST['autofocus'] as an array. Open the

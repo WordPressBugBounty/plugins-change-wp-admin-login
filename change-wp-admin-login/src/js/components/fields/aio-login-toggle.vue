@@ -63,6 +63,7 @@ export default {
 	height: 24px;
 	border: 1px solid #9516DF;
 	border-radius: 50px;
+	flex-shrink: 0;
 }
 
 .aio-login__toggle-switch {

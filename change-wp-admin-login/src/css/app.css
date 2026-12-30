@@ -10,7 +10,8 @@
 
 #aio-login__app {
   max-width: 100%;
-  overflow-x: hidden;
+  /* Do not use overflow-x:hidden here — it breaks position:sticky on the sidebar. */
+  overflow-x: clip;
 }
 
 #aio-login__app .dashicons {
@@ -49,9 +50,24 @@
 	box-sizing: border-box;
 }
 
+#aio-login__app .container.aio-login-layout {
+	padding-left: 12px;
+	padding-right: 12px;
+	overflow: visible;
+}
+
 @media screen and (max-width: 782px) {
 	#aio-login__app .container {
-		padding: 0 12px;
+		padding: 0 10px;
+	}
+
+	#aio-login__app .container.aio-login-layout {
+		padding-left: 10px;
+		padding-right: 10px;
+	}
+
+	body.aio-login-mobile-nav-open {
+		overflow: hidden;
 	}
 }
 
@@ -69,6 +85,87 @@
 
 #wpcontent {
   padding-left: 0 !important;
+}
+
+/*
+ * Admin notices sit in #wpbody-content, while the plugin sidebar is position:fixed
+ * and covers the left of that column (AIOL-849). Keep notices in the main pane.
+ */
+body.toplevel_page_aio-login #wpbody-content > .notice,
+body.aio-login_page_aio-login #wpbody-content > .notice,
+body.toplevel_page_aio-login #wpbody-content > .updated,
+body.aio-login_page_aio-login #wpbody-content > .updated,
+body.toplevel_page_aio-login #wpbody-content > .error,
+body.aio-login_page_aio-login #wpbody-content > .error,
+body.toplevel_page_aio-login .aio-login-otp-phone-notice,
+body.aio-login_page_aio-login .aio-login-otp-phone-notice {
+	position: relative;
+	z-index: 120;
+	margin-left: var(--aio-login-notice-offset, 296px);
+	margin-right: 20px;
+	box-sizing: border-box;
+}
+
+@media screen and (max-width: 782px) {
+	body.toplevel_page_aio-login #wpbody-content > .notice,
+	body.aio-login_page_aio-login #wpbody-content > .notice,
+	body.toplevel_page_aio-login #wpbody-content > .updated,
+	body.aio-login_page_aio-login #wpbody-content > .updated,
+	body.toplevel_page_aio-login #wpbody-content > .error,
+	body.aio-login_page_aio-login #wpbody-content > .error,
+	body.toplevel_page_aio-login .aio-login-otp-phone-notice,
+	body.aio-login_page_aio-login .aio-login-otp-phone-notice {
+		margin-left: 10px;
+		margin-right: 10px;
+	}
+}
+
+/*
+ * Keep the WP "Thank you for creating with WordPress" footer pinned to the
+ * bottom of the viewport on short AIO Login screens, without covering the
+ * fixed plugin sidebar.
+ */
+body.toplevel_page_aio-login #wpwrap,
+body.aio-login_page_aio-login #wpwrap {
+	min-height: 100vh;
+}
+
+body.toplevel_page_aio-login #wpcontent,
+body.aio-login_page_aio-login #wpcontent {
+	position: relative;
+	min-height: calc(100vh - 32px);
+	padding-bottom: 50px;
+	box-sizing: border-box;
+}
+
+body.toplevel_page_aio-login #wpbody,
+body.aio-login_page_aio-login #wpbody {
+	min-height: calc(100vh - 32px);
+}
+
+body.toplevel_page_aio-login #wpfooter,
+body.aio-login_page_aio-login #wpfooter {
+	position: absolute !important;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 1 !important;
+	box-sizing: border-box;
+	padding-left: var(--aio-login-sidebar-foot-offset, 94px) !important;
+}
+
+@media screen and (max-width: 782px) {
+	body.toplevel_page_aio-login #wpcontent,
+	body.aio-login_page_aio-login #wpcontent,
+	body.toplevel_page_aio-login #wpbody,
+	body.aio-login_page_aio-login #wpbody {
+		min-height: calc(100vh - 46px);
+	}
+
+	body.toplevel_page_aio-login #wpfooter,
+	body.aio-login_page_aio-login #wpfooter {
+		padding-left: 12px !important;
+	}
 }
 
 
@@ -966,6 +1063,7 @@ select.aio-login-2fa-methods__input:disabled {
   border-radius: 10px;
   background: #fff;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  box-sizing: border-box;
 }
 
 #aio-login__app .aio-login-lr-fallback-head {
@@ -976,7 +1074,13 @@ select.aio-login-2fa-methods__input:disabled {
 }
 
 #aio-login__app .aio-login-lr-fallback-titles {
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+#aio-login__app .aio-login-lr-fallback-head .aio-login__toggle-switch-wrapper {
+  flex: 0 0 auto;
+  flex-shrink: 0;
 }
 
 #aio-login__app .aio-login-lr-fallback-title {

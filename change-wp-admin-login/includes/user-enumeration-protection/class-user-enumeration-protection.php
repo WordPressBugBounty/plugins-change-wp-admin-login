@@ -76,8 +76,9 @@ class User_Enumeration_Protection {
 			add_filter( 'oembed_response_data', array( $this, 'filter_oembed_response' ), 10, 4 );
 		}
 
-		// REST API protection
+		// REST API protection — rest_pre_dispatch keys off the resolved route (covers ?rest_route=).
 		if ( $this->is_rest_api_protection_enabled() ) {
+			add_filter( 'rest_pre_dispatch', array( $this, 'protect_rest_users_dispatch' ), 10, 3 );
 			add_filter( 'rest_authentication_errors', array( $this, 'protect_rest_api' ), 10, 1 );
 			add_filter( 'rest_user_collection_params', array( $this, 'filter_user_collection_params' ) );
 		}
@@ -286,7 +287,48 @@ class User_Enumeration_Protection {
 	}
 
 	/**
-	 * Protect REST API user endpoints
+	 * Block unauthenticated /wp/v2/users requests using the resolved REST route.
+	 *
+	 * Covers both /wp-json/wp/v2/users and /?rest_route=/wp/v2/users.
+	 *
+	 * @param mixed            $result  Response to replace the requested. Default null.
+	 * @param \WP_REST_Server  $server  Server instance.
+	 * @param \WP_REST_Request $request Request used to generate the response.
+	 * @return mixed|\WP_Error
+	 */
+	public function protect_rest_users_dispatch( $result, $server, $request ) {
+		unset( $server );
+
+		if ( null !== $result ) {
+			return $result;
+		}
+
+		if ( is_user_logged_in() ) {
+			return $result;
+		}
+
+		if ( ! ( $request instanceof \WP_REST_Request ) ) {
+			return $result;
+		}
+
+		if ( ! $this->is_users_rest_route( $request->get_route() ) ) {
+			return $result;
+		}
+
+		$this->detect_enumeration_attempt( 'rest_api_access' );
+
+		return new \WP_Error(
+			'rest_forbidden',
+			__( 'User enumeration not allowed.', 'change-wp-admin-login' ),
+			array( 'status' => 403 )
+		);
+	}
+
+	/**
+	 * Protect REST API user endpoints (legacy REQUEST_URI / rest_route query fallback).
+	 *
+	 * @param mixed $result Auth result.
+	 * @return mixed|\WP_Error
 	 */
 	public function protect_rest_api( $result ) {
 		// If there's already an error, return it
@@ -294,21 +336,51 @@ class User_Enumeration_Protection {
 			return $result;
 		}
 
-		// Check if this is a user-related endpoint
-		$request_uri = isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-		if ( strpos( $request_uri, '/wp-json/wp/v2/users' ) !== false ) {
-			// Only allow authenticated requests
-			if ( ! is_user_logged_in() ) {
-				$this->detect_enumeration_attempt( 'rest_api_access' );
-				return new \WP_Error(
-					'rest_forbidden',
-					__( 'User enumeration not allowed.', 'change-wp-admin-login' ),
-					array( 'status' => 403 )
-				);
-			}
+		if ( is_user_logged_in() ) {
+			return $result;
 		}
 
-		return $result;
+		if ( ! $this->request_targets_users_rest_endpoint() ) {
+			return $result;
+		}
+
+		$this->detect_enumeration_attempt( 'rest_api_access' );
+		return new \WP_Error(
+			'rest_forbidden',
+			__( 'User enumeration not allowed.', 'change-wp-admin-login' ),
+			array( 'status' => 403 )
+		);
+	}
+
+	/**
+	 * Whether a resolved REST route is the users collection or a single user.
+	 *
+	 * @param string $route Route from WP_REST_Request::get_route().
+	 * @return bool
+	 */
+	private function is_users_rest_route( $route ) {
+		$route = (string) $route;
+		return (bool) preg_match( '#^/wp/v2/users(?:/|$)#', $route );
+	}
+
+	/**
+	 * Detect users REST access from URI or ?rest_route= (before route match).
+	 *
+	 * @return bool
+	 */
+	private function request_targets_users_rest_endpoint() {
+		$request_uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		if ( false !== strpos( $request_uri, '/wp-json/wp/v2/users' ) ) {
+			return true;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only route detection.
+		if ( isset( $_GET['rest_route'] ) ) {
+			$route = sanitize_text_field( wp_unslash( $_GET['rest_route'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return $this->is_users_rest_route( $route );
+		}
+
+		return false;
 	}
 
 	/**

@@ -301,39 +301,35 @@ if (window.aio_login__object.routes.length) {
 
 
 function aio_login_set_menu_position() {
-	let current_url = window.location.href;
-	let url = new URL(current_url);
-	let searchParams = url.searchParams;
-	let page, tab;
-	page = searchParams.get('page');
-	tab = searchParams.get('tab');
+	const url = new URL(window.location.href);
+	const tab = url.searchParams.get('tab');
+	const $items = jQuery('#toplevel_page_aio-login > ul > li');
 
-	if ('login-protection' === tab) {
-		aio_login_active_menu(3);
-	} else if ('2fa' === tab) {
-		aio_login_active_menu(4);
-	} else if ('passwordless-authentication' === tab) {
-		aio_login_active_menu(5);
-	} else if ('activity-log' === tab) {
-		aio_login_active_menu(6);
-	} else if ('security' === tab) {
-		aio_login_active_menu(7);
-	} else if ('temp-access' === tab) {
-		aio_login_active_menu(8);
-	} else if ('social-login' === tab) {
-		aio_login_active_menu(9);
-	} else if ('integrations' === tab) {
-		aio_login_active_menu(10);
-	} else if ('getpro' === tab) {
-		aio_login_active_menu(11);
-	} else {
-		aio_login_active_menu(2);
+	$items.removeClass('current');
+
+	// Prefer Get Pro row when on that tab; otherwise keep Dashboard current
+	// for all other plugin screens (Customize stays a separate submenu link).
+	let $target = null;
+	if ('getpro' === tab) {
+		$target = $items.filter(function () {
+			const href = jQuery(this).find('a').attr('href') || '';
+			return href.indexOf('tab=getpro') !== -1;
+		}).first();
 	}
-}
 
-function aio_login_active_menu($index) {
-	jQuery(`#toplevel_page_aio-login > ul > li`).removeClass('current');
-	jQuery(`#toplevel_page_aio-login > ul > li:nth-child( ${$index} )`).addClass('current');
+	if (!$target || !$target.length) {
+		$target = $items.filter(function () {
+			const href = jQuery(this).find('a').attr('href') || '';
+			if (href.indexOf('customize.php') !== -1 || href.indexOf('tab=') !== -1) {
+				return false;
+			}
+			return href.indexOf('page=aio-login') !== -1 || href === 'aio-login';
+		}).first();
+	}
+
+	if ($target && $target.length) {
+		$target.addClass('current');
+	}
 }
 
 aio_login_set_menu_position();

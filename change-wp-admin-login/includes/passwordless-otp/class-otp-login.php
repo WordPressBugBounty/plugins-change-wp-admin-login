@@ -7,6 +7,7 @@
 
 namespace AIO_Login\Passwordless_Otp;
 
+use AIO_Login\Helper\Helper;
 use AIO_Login\Login_Controller\Login_Redirection;
 
 defined( 'ABSPATH' ) || exit;
@@ -328,7 +329,28 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 			if ( is_wp_error( $user_id ) ) {
 				wp_send_json_error( array( 'message' => $user_id->get_error_message() ) );
 			}
+
+			// Unknown emails stay on the email screen with a not-registered error (AIOL-845).
+			// Throttle probes before bailing so the negative path is not free.
 			if ( (int) $user_id <= 0 ) {
+				$send_check = OTP_Lockout::record_send_attempt( '', 'email' );
+				if ( is_wp_error( $send_check ) ) {
+					wp_send_json_error(
+						array(
+							'message' => $send_check->get_error_message(),
+							'code'    => $send_check->get_error_code(),
+						)
+					);
+				}
+				$id_send = OTP_Lockout::record_identifier_send( strtolower( (string) $email ), 'email' );
+				if ( is_wp_error( $id_send ) ) {
+					wp_send_json_error(
+						array(
+							'message' => $id_send->get_error_message(),
+							'code'    => $id_send->get_error_code(),
+						)
+					);
+				}
 				$this->reject_unregistered_otp_user( 'email' );
 			}
 
@@ -347,9 +369,23 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 					'token'     => $challenge['token'],
 					'length'    => OTP_Settings::get_otp_length( 'email' ),
 					'resend_in' => $challenge['resend_in'],
-					'message'   => __( 'A verification code has been sent to your email.', 'change-wp-admin-login' ),
+					'message'   => $this->get_otp_send_success_message( 'email' ),
 				)
 			);
+		}
+
+		/**
+		 * Shared send-success copy for a registered OTP send.
+		 *
+		 * @param string $channel email|sms.
+		 * @return string
+		 */
+		private function get_otp_send_success_message( $channel ) {
+			if ( 'sms' === $channel ) {
+				return __( 'A verification code has been sent.', 'change-wp-admin-login' );
+			}
+
+			return __( 'A verification code has been sent to your email.', 'change-wp-admin-login' );
 		}
 
 		/**
@@ -571,15 +607,16 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 				exit;
 			}
 
-			$channel = isset( $payload['channel'] ) ? sanitize_key( (string) $payload['channel'] ) : 'email';
-
-			if ( OTP_Lockout::is_security_controls_ip_blocked() ) {
+			// Re-check Ban/Whitelist before issuing a session (passwordless bypasses wp_authenticate).
+			if ( Helper::is_ip_blocked() ) {
 				wp_die(
-					esc_html( OTP_Lockout::get_security_controls_block_message() ),
+					esc_html( Helper::get_ip_block_message() ),
 					esc_html__( 'Access denied', 'change-wp-admin-login' ),
 					array( 'response' => 403 )
 				);
 			}
+
+			$channel = isset( $payload['channel'] ) ? sanitize_key( (string) $payload['channel'] ) : 'email';
 
 			wp_clear_auth_cookie();
 			wp_set_current_user( $user->ID, $user->user_login );
@@ -669,12 +706,12 @@ if ( ! class_exists( 'AIO_Login\\Passwordless_Otp\\OTP_Login' ) ) {
 		/**
 		 * Reject OTP send when no matching account exists.
 		 *
-		 * AIOL-821: return an error so the UI stays on the contact step (do not open the code screen).
-		 *
 		 * @param string $channel email|sms.
 		 */
 		private function reject_unregistered_otp_user( $channel ) {
-			$message = __( 'Account not found. Please register first.', 'change-wp-admin-login' );
+			$message = ( 'email' === $channel )
+				? __( 'This email is not registered.', 'change-wp-admin-login' )
+				: __( 'Account not found. Please register first.', 'change-wp-admin-login' );
 
 			$data = array(
 				'code'    => 'not_registered',

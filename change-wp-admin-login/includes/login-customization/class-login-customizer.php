@@ -35,8 +35,61 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 			add_action( 'login_enqueue_scripts', array( $this, 'customize_preview_init' ), 20 );
 			add_action( 'login_footer', array( $this, 'output_customizer_preview_settings' ), 20 );
 			add_action( 'customize_controls_enqueue_scripts', array( $this, 'customize_controls_enqueue_scripts' ) );
+			add_action( 'customize_controls_init', array( $this, 'ensure_safe_customizer_return_url' ), 1 );
 			add_action( 'customize_save_after', array( $this, 'customize_save_after' ) );
 			// Intentionally do not pipe WordPress Additional CSS onto wp-login.php (WP.org G8 / arbitrary CSS).
+		}
+
+		/**
+		 * Safe URL for Customizer X / back (AIO Login admin). Never the login preview.
+		 *
+		 * @return string
+		 */
+		private function get_customizer_safe_return_url() {
+			return admin_url( 'admin.php?page=aio-login' );
+		}
+
+		/**
+		 * Whether a URL is the wp-login / AIO login preview (unsafe as Customizer return).
+		 *
+		 * @param string $url URL to test.
+		 * @return bool
+		 */
+		private function url_is_login_preview( $url ) {
+			$url = (string) $url;
+			if ( '' === $url ) {
+				return false;
+			}
+			if ( false !== strpos( $url, 'wp-login.php' ) || false !== strpos( $url, 'aio_login_customizer_preview=' ) ) {
+				return true;
+			}
+			$login_base = (string) site_url( 'wp-login.php', 'login' );
+			$login_path = (string) wp_parse_url( $login_base, PHP_URL_PATH );
+			$url_path   = (string) wp_parse_url( $url, PHP_URL_PATH );
+			if ( $login_path && $url_path && untrailingslashit( $url_path ) === untrailingslashit( $login_path ) ) {
+				return true;
+			}
+			return false;
+		}
+
+		/**
+		 * WP falls back to preview_url when return is empty — preview is wp-login for AIO Customize.
+		 * Force a safe return so Customizer X never lands on the login screen.
+		 *
+		 * @return void
+		 */
+		public function ensure_safe_customizer_return_url() {
+			global $wp_customize;
+			if ( ! ( $wp_customize instanceof \WP_Customize_Manager ) ) {
+				return;
+			}
+			if ( ! $this->is_aio_customizer_request_context() ) {
+				return;
+			}
+			$return = $wp_customize->get_return_url();
+			if ( '' === (string) $return || $this->url_is_login_preview( $return ) ) {
+				$wp_customize->set_return_url( $this->get_customizer_safe_return_url() );
+			}
 		}
 
 		/**
@@ -1313,12 +1366,11 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 				array(),
 				time()
 			);
-			$controls_src = AIO_LOGIN__DIR_URL . 'assets/js/login-customizer-controls.js';
-			$controls_ver = defined( 'AIO_LOGIN__VERSION' ) ? AIO_LOGIN__VERSION : time();
-			if ( defined( 'AIO_LOGIN_PRO__DIR_URL' ) && defined( 'AIO_LOGIN_PRO__VERSION' ) ) {
-				$controls_src = AIO_LOGIN_PRO__DIR_URL . 'assets/js/login-customizer-controls.js';
-				$controls_ver = AIO_LOGIN_PRO__VERSION;
-			}
+			// Always ship Free controls JS (includes return/home URL guards). Pro used to override with a
+			// stale copy that omitted those guards — Customizer X then fell back to the login preview.
+			$controls_path = AIO_LOGIN__DIR_PATH . 'assets/js/login-customizer-controls.js';
+			$controls_src  = AIO_LOGIN__DIR_URL . 'assets/js/login-customizer-controls.js';
+			$controls_ver  = file_exists( $controls_path ) ? (string) filemtime( $controls_path ) : ( defined( 'AIO_LOGIN__VERSION' ) ? AIO_LOGIN__VERSION : (string) time() );
 			wp_enqueue_script(
 				'aio-login-pro-login-customizer-controls',
 				$controls_src,
@@ -1338,6 +1390,7 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 				: '';
 			// phpcs:enable WordPress.Security.NonceVerification.Recommended
 			$force_login_preview = ( '' !== $launch_customizer ) || ( '' !== $launch_preview );
+			$safe_return_url     = $this->get_customizer_safe_return_url();
 			wp_localize_script(
 				'aio-login-pro-login-customizer-controls',
 				'aioLoginCustomizer',
@@ -1362,6 +1415,7 @@ if ( ! class_exists( 'AIO_Login_Pro\\Login_Customization\\Login_Customizer' ) ) 
 					// AIOL-814: site_url for subdir installs. Preview flag keeps CWPAL from rewriting (AIOL-806).
 					'loginPhpUrl'       => site_url( 'wp-login.php?aio_login_customizer_preview=1', 'login' ),
 					'homeUrl'           => home_url( '/' ),
+					'returnUrl'         => $safe_return_url,
 					// Only AIO Login → Customize launch (or explicit preview flag) starts on wp-login.php.
 					'forceLoginPreview' => $force_login_preview,
 					'resetDefaults' => $this->get_customizer_default_values(),

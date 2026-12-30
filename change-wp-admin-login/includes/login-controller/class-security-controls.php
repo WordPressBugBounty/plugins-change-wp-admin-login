@@ -100,7 +100,13 @@ if ( ! class_exists( __NAMESPACE__ . '\\Security_Controls' ) ) {
 				return false;
 			}
 
+			// Prefer request fingerprint over hardcoded third-party IPs (IPs change; headers do not).
+			if ( $this->should_bypass_ip_block_for_remote_management() ) {
+				return false;
+			}
+
 			$ip = is_string( $ip ) && '' !== $ip ? $ip : Helper::get_ip();
+
 			if ( 'blacklist' === $this->ip_mode ) {
 				$list = $this->parse_ip_list( $this->blacklist_raw );
 				return (bool) ( $list && in_array( $ip, $list, true ) );
@@ -108,6 +114,43 @@ if ( ! class_exists( __NAMESPACE__ . '\\Security_Controls' ) ) {
 
 			$list = $this->parse_ip_list( $this->whitelist_raw );
 			return (bool) ( $list && ! in_array( $ip, $list, true ) );
+		}
+
+		/**
+		 * Whether Ban/Whitelist should skip this request (ManageWP Worker, etc.).
+		 *
+		 * Primary signal: ManageWP Worker master requests send an `MWP-Action` header.
+		 * Optional: sites may append stable IPs via `aio_login_managewp_allowed_ips`
+		 * (default empty — no hardcoded third-party IPs).
+		 *
+		 * @return bool
+		 */
+		private function should_bypass_ip_block_for_remote_management() {
+			// ManageWP Worker / GoDaddy Pro dashboard → site handshake.
+			if ( ! empty( $_SERVER['HTTP_MWP_ACTION'] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- presence-only.
+				return true;
+			}
+
+			$ip = Helper::get_ip();
+			if ( '' === (string) $ip ) {
+				return false;
+			}
+
+			/**
+			 * Optional extra IPs that must never be blocked by Ban/Whitelist.
+			 *
+			 * Default is empty. Add ManageWP (or other management) IPs from their
+			 * published list if credential-based reconnects are blocked by whitelist mode:
+			 * https://managewp.com/troubleshooting/what-are-managewp-ips-so-i-can-allow-them-in-my-firewall-settings/
+			 *
+			 * @param string[] $ips IP addresses.
+			 */
+			$allowed = apply_filters( 'aio_login_managewp_allowed_ips', array() );
+			if ( ! is_array( $allowed ) || array() === $allowed ) {
+				return false;
+			}
+
+			return in_array( (string) $ip, array_map( 'strval', $allowed ), true );
 		}
 
 		/**

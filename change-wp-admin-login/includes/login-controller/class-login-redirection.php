@@ -2,8 +2,9 @@
 /**
  * Login / logout redirection (free): enable/disable, all_users rules, REST, fallback URL.
  * Per-user / per-role matching, rule priority (Order), and related sanitization live in Pro (Guideline 5).
- * Unreachable login URL on the top matching rule that defines one uses fallback (when enabled).
- * Fallback applies to logout only when the top matching rule defines a logout URL that is unreachable.
+ * Invalid login URL on the top matching rule that defines one uses fallback (when enabled).
+ * Fallback applies to logout only when the top matching rule defines a logout URL that is invalid/missing.
+ * A reachable custom URL is not treated as invalid just because the server returned 403 or loopback failed.
  * No logout URL on the rule ("No logout redirect") uses WordPress default logout — never fallback.
  *
  * @package AIO_Login
@@ -357,7 +358,7 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 		}
 
 		/**
-		 * Whether a rule target URL is considered usable (not 404 / unreachable).
+		 * Whether a rule target URL is considered usable (not missing / invalid).
 		 * When false on the top-priority rule that defines a login URL, login fallback may apply (not a lower-order rule).
 		 *
 		 * @param string               $resolved_url Full URL after {@see resolve_rule_target_url()}.
@@ -396,7 +397,7 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 			}
 
 			// Other same-site URLs: when fallback is off, use the rule URL even if it 404s.
-			// When fallback is on, run HEAD so bad paths (e.g. /w) can use login fallback instead of a lower-order rule.
+			// When fallback is on, confirm the path is not missing so bad URLs can use fallback.
 			if ( $this->is_login_redirection_same_site_url( $resolved_url ) && ! $this->is_login_redirection_fallback_enabled() ) {
 				return true;
 			}
@@ -479,9 +480,71 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 		}
 
 		/**
-		 * Lightweight HTTP check for custom URLs (404 / connection failure → unreachable).
+		 * Request arguments for custom URL existence checks.
 		 *
 		 * @param string $url Full URL.
+		 * @return array<string, mixed>
+		 */
+		private function get_login_redirection_url_check_request_args( $url ) {
+			$timeout = (int) apply_filters( 'aio_login_login_redirection_url_check_timeout', 3 );
+			$timeout = max( 1, min( 15, $timeout ) );
+
+			return array(
+				'timeout'            => $timeout,
+				'redirection'        => 5,
+				// Verify TLS by default; sites may filter aio_login_login_redirection_sslverify if needed.
+				'sslverify'          => (bool) apply_filters( 'aio_login_login_redirection_sslverify', true, $url ),
+				'reject_unsafe_urls' => true,
+			);
+		}
+
+		/**
+		 * Whether an HTTP status confirms the custom URL is missing.
+		 *
+		 * Other responses, including 401/403 bot protection, still mean the URL exists.
+		 *
+		 * @param int $code HTTP status code.
+		 * @return bool
+		 */
+		private function is_login_redirection_http_status_missing( $code ) {
+			$code = (int) $code;
+			return ( 404 === $code || 410 === $code );
+		}
+
+		/**
+		 * Check a custom URL and return the HTTP response, retrying with GET when needed.
+		 *
+		 * @param string $url Full URL.
+		 * @return array|\WP_Error
+		 */
+		private function request_login_redirection_url_status( $url ) {
+			$args     = $this->get_login_redirection_url_check_request_args( $url );
+			$response = wp_remote_head( $url, $args );
+			$code     = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+
+			if ( is_wp_error( $response ) || 405 === $code || 501 === $code ) {
+				$get_args                        = $args;
+				$get_args['limit_response_size'] = 1;
+				$get_response                    = wp_remote_get( $url, $get_args );
+				if ( ! is_wp_error( $get_response ) ) {
+					return $get_response;
+				}
+				if ( is_wp_error( $response ) ) {
+					return $get_response;
+				}
+			}
+
+			return $response;
+		}
+
+		/**
+		 * Whether a custom URL is usable. Fallback runs only when the URL is confirmed missing.
+		 *
+		 * HTTP 404/410 means invalid. 403, 405, and similar responses still use the configured URL.
+		 * Same-site loopback failures do not prove a local path is invalid.
+		 *
+		 * @param string $url Full URL.
+		 * @return bool
 		 */
 		private function is_login_redirection_url_reachable_via_http( $url ) {
 			$url = trim( (string) $url );
@@ -491,7 +554,8 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 			$url = preg_replace( '/#.*$/', '', $url );
 
 			$cache_ttl = (int) apply_filters( 'aio_login_login_redirection_url_check_cache_ttl', 120 );
-			$cache_key = 'aio_lr_url_ok_' . md5( $url );
+			// New prefix so previously cached 403/loopback failures are not reused as "invalid".
+			$cache_key = 'aio_lr_url_ok2_' . md5( $url );
 			if ( $cache_ttl > 0 ) {
 				$cached = get_transient( $cache_key );
 				if ( false !== $cached ) {
@@ -499,31 +563,15 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 				}
 			}
 
-			$timeout = (int) apply_filters( 'aio_login_login_redirection_url_check_timeout', 3 );
-			$timeout = max( 1, min( 15, $timeout ) );
+			$response = $this->request_login_redirection_url_status( $url );
 
-			$response = wp_remote_head(
-				$url,
-				array(
-					'timeout'            => $timeout,
-					'redirection'        => 5,
-					// Verify TLS by default; sites may filter aio_login_login_redirection_sslverify if needed.
-					'sslverify'          => (bool) apply_filters( 'aio_login_login_redirection_sslverify', true, $url ),
-					'reject_unsafe_urls' => true,
-				)
-			);
-
-			$ok = false;
 			if ( is_wp_error( $response ) ) {
-				$ok = false;
-			} else {
-				$code = (int) wp_remote_retrieve_response_code( $response );
-				if ( 405 === $code ) {
-					$ok = true;
-				} elseif ( $code >= 200 && $code < 400 ) {
-					$ok = true;
-				}
+				// Do not cache transport errors: they are not proof the URL is invalid.
+				return $this->is_login_redirection_same_site_url( $url );
 			}
+
+			$code = (int) wp_remote_retrieve_response_code( $response );
+			$ok   = ( $code > 0 && ! $this->is_login_redirection_http_status_missing( $code ) );
 
 			if ( $cache_ttl > 0 ) {
 				set_transient( $cache_key, $ok ? 1 : 0, $cache_ttl );
@@ -671,7 +719,8 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 				return '';
 			}
 
-			$safe = $this->get_safe_redirect_url( $rule_url, '' );
+			// Admin-configured rule URLs may be off-site — allowlist only for those trusted destinations.
+			$safe = $this->get_safe_redirect_url( $rule_url, '', true );
 			if ( '' !== $safe ) {
 				return $safe;
 			}
@@ -695,6 +744,29 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 		}
 
 		/**
+		 * Normalized fallback type (legacy "previous" maps to dashboard).
+		 *
+		 * @return string
+		 */
+		private function get_fallback_type() {
+			$type = get_option( 'aio_login_pro_login_redirection_fallback_type', 'dashboard' );
+			if ( 'previous' === $type ) {
+				return 'dashboard';
+			}
+
+			return is_string( $type ) ? $type : 'dashboard';
+		}
+
+		/**
+		 * Whether fallback uses the admin-configured custom URL (trusted off-site host).
+		 *
+		 * @return bool
+		 */
+		private function is_custom_fallback_type() {
+			return 'custom' === $this->get_fallback_type();
+		}
+
+		/**
 		 * @param \WP_User $user                    User.
 		 * @param string   $requested_redirect_to Requested redirect.
 		 */
@@ -703,16 +775,14 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 				return '';
 			}
 
-			$type = get_option( 'aio_login_pro_login_redirection_fallback_type', 'dashboard' );
-			if ( 'previous' === $type ) {
-				$type = 'dashboard';
-			}
+			$type = $this->get_fallback_type();
 
 			if ( 'custom' === $type ) {
 				$custom = get_option( 'aio_login_pro_login_redirection_fallback_custom_url', '' );
 				return $this->replace_placeholders( (string) $custom, $user );
 			}
 
+			// User-supplied redirect_to — must not be treated as a trusted off-site destination (AIOL-830).
 			if ( is_string( $requested_redirect_to ) && '' !== trim( $requested_redirect_to ) ) {
 				return $requested_redirect_to;
 			}
@@ -720,8 +790,8 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 		}
 
 		/**
-		 * Allow this request's wp_safe_redirect() to accept an off-site URL set in a rule
-		 * (wp_validate_redirect only allows the site host unless the host is listed here).
+		 * Allow this request's wp_safe_redirect() to accept an off-site URL set by an administrator
+		 * (rule URL or custom fallback). Never call this for user-supplied redirect_to (AIOL-830).
 		 *
 		 * @param string $url Full redirect URL (after placeholders).
 		 */
@@ -749,15 +819,25 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 		}
 
 		/**
-		 * @param string $url     Candidate URL.
-		 * @param string $default Default if invalid.
+		 * Validate a redirect destination.
+		 *
+		 * AIOL-830: only allowlist the host when the URL is administrator-configured
+		 * (rule target or custom fallback). User-supplied redirect_to must pass
+		 * wp_validate_redirect() against the default trusted hosts only.
+		 *
+		 * @param string $url          Candidate URL.
+		 * @param string $default      Default if invalid.
+		 * @param bool   $allow_offsite Whether to trust this URL's host (admin-configured only).
+		 * @return string
 		 */
-		private function get_safe_redirect_url( $url, $default ) {
+		private function get_safe_redirect_url( $url, $default, $allow_offsite = false ) {
 			$url = trim( (string) $url );
 			if ( '' === $url ) {
 				return $default;
 			}
-			$this->register_allowed_redirect_host_for_url( $url );
+			if ( $allow_offsite ) {
+				$this->register_allowed_redirect_host_for_url( $url );
+			}
 			$validated = wp_validate_redirect( $url, '' );
 			if ( '' === $validated ) {
 				return $default;
@@ -791,7 +871,8 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 
 			$fallback = $this->get_fallback_url( $user, $requested_redirect_to );
 			if ( ! empty( $fallback ) ) {
-				return $this->get_safe_redirect_url( $fallback, admin_url() );
+				// AIOL-830: allow off-site only for admin custom fallback — never for redirect_to.
+				return $this->get_safe_redirect_url( $fallback, admin_url(), $this->is_custom_fallback_type() );
 			}
 
 			return $redirect_to;
@@ -817,11 +898,12 @@ if ( ! class_exists( 'AIO_Login\\Login_Controller\\Login_Redirection' ) ) {
 				}
 			}
 
-			// Fallback when the rule has a logout URL but it is unreachable/invalid — not when "No logout redirect".
+			// Fallback when the rule has a logout URL but it is invalid/missing — not when "No logout redirect".
 			if ( $rule_defines_logout && $this->is_login_redirection_fallback_enabled() ) {
 				$fallback = $this->get_fallback_url( $user, $requested_redirect_to );
 				if ( ! empty( $fallback ) ) {
-					return $this->get_safe_redirect_url( $fallback, $redirect_to );
+					// AIOL-830: same trust boundary as login fallback.
+					return $this->get_safe_redirect_url( $fallback, $redirect_to, $this->is_custom_fallback_type() );
 				}
 			}
 
